@@ -66,7 +66,7 @@ private theorem neighborSum_expand (ctx : LocalContext ι) (f b : ℝ) :
 
 /-- Cost difference identity:
   `localCost g − localCost g* = (g − g*)^T M (g − g*)`. -/
-private theorem localCost_sub_closedForm_eq
+theorem localCost_sub_closedForm_eq
     (ctx : LocalContext ι) [CoreMathAssumptions ctx] (g : LocalUnknown) :
     ctx.localCost g - ctx.localCost (closedFormSolution ctx) =
       (ctx.alphaCenter ^ 2 + ctx.totalWeight) *
@@ -125,6 +125,146 @@ theorem localCost_closedFormSolution_le
       (background g - background (closedFormSolution ctx)))
   simp only [foreground_mkLocalUnknown, background_mkLocalUnknown] at hqf
   linarith [localCost_sub_closedForm_eq ctx g]
+
+set_option maxHeartbeats 800000 in
+-- The proof finishes with polynomial arithmetic over the expanded quadratic form.
+theorem localCost_sub_closedForm_le_of_component_bounds
+    (ctx : LocalContext ι) [CoreMathAssumptions ctx] (g : LocalUnknown)
+    {τ : ℝ}
+    (hτ : 0 ≤ τ)
+    (hfg : |foreground g - foreground (closedFormSolution ctx)| ≤ 2 * τ)
+    (hbg : |background g - background (closedFormSolution ctx)| ≤ 4 * τ) :
+    ctx.localCost g - ctx.localCost (closedFormSolution ctx) ≤
+      20 * (ctx.totalWeight + 1) * τ ^ 2 := by
+  have hα := CoreMathAssumptions.alphaCenterBounded (ctx := ctx)
+  have hW0 : 0 ≤ ctx.totalWeight := (totalWeight_pos ctx).le
+  set x := foreground g - foreground (closedFormSolution ctx)
+  set y := background g - background (closedFormSolution ctx)
+  set α := ctx.alphaCenter
+  set β := 1 - ctx.alphaCenter
+  set W := ctx.totalWeight
+  have hα0 : 0 ≤ α := hα.1
+  have hα1 : α ≤ 1 := hα.2
+  have hβ0 : 0 ≤ β := by simp [β]; linarith
+  have hβ1 : β ≤ 1 := by simp [β]; linarith
+  have hαβ : α + β = 1 := by simp [α, β]
+  have hW0' : 0 ≤ W := by simpa [W] using hW0
+  have hfg_abs := abs_le.mp hfg
+  have hbg_abs := abs_le.mp hbg
+  have hx_abs : -(2 * τ) ≤ x ∧ x ≤ 2 * τ := by
+    simpa [x] using hfg_abs
+  have hy_abs : -(4 * τ) ≤ y ∧ y ≤ 4 * τ := by
+    simpa [y] using hbg_abs
+  have hx_sq : x ^ 2 ≤ (2 * τ) ^ 2 := by
+    nlinarith
+  have hy_sq : y ^ 2 ≤ (4 * τ) ^ 2 := by
+    nlinarith
+  have hsum_sq : x ^ 2 + y ^ 2 ≤ 20 * τ ^ 2 := by
+    nlinarith [hx_sq, hy_sq]
+  have hW_part : W * (x ^ 2 + y ^ 2) ≤ W * (20 * τ ^ 2) := by
+    exact mul_le_mul_of_nonneg_left hsum_sq hW0'
+  have hlin_low : -(4 * τ) ≤ α * x + β * y := by
+    have hαx : α * (-(2 * τ)) ≤ α * x :=
+      mul_le_mul_of_nonneg_left hx_abs.1 hα0
+    have hβy : β * (-(4 * τ)) ≤ β * y :=
+      mul_le_mul_of_nonneg_left hy_abs.1 hβ0
+    calc
+      -(4 * τ) ≤ α * (-(2 * τ)) + β * (-(4 * τ)) := by
+        nlinarith [hαβ, hα0, hα1, hβ0, hβ1, hτ]
+      _ ≤ α * x + β * y := add_le_add hαx hβy
+  have hlin_high : α * x + β * y ≤ 4 * τ := by
+    have hαx : α * x ≤ α * (2 * τ) :=
+      mul_le_mul_of_nonneg_left hx_abs.2 hα0
+    have hβy : β * y ≤ β * (4 * τ) :=
+      mul_le_mul_of_nonneg_left hy_abs.2 hβ0
+    calc
+      α * x + β * y ≤ α * (2 * τ) + β * (4 * τ) := add_le_add hαx hβy
+      _ ≤ 4 * τ := by
+        nlinarith [hαβ, hα0, hα1, hβ0, hβ1, hτ]
+  have hlin_sq : (α * x + β * y) ^ 2 ≤ (4 * τ) ^ 2 := by
+    nlinarith [hlin_low, hlin_high]
+  have hlin_part : (α * x + β * y) ^ 2 ≤ 16 * τ ^ 2 := by
+    nlinarith [hlin_sq]
+  rw [localCost_sub_closedForm_eq ctx g]
+  change
+    (α ^ 2 + W) * x ^ 2 + 2 * (α * β) * (x * y) + (β ^ 2 + W) * y ^ 2 ≤
+      20 * (W + 1) * τ ^ 2
+  have hquad :
+      (α ^ 2 + W) * x ^ 2 + 2 * (α * β) * (x * y) + (β ^ 2 + W) * y ^ 2 =
+        W * (x ^ 2 + y ^ 2) + (α * x + β * y) ^ 2 := by
+    ring
+  rw [hquad]
+  nlinarith [hW_part, hlin_part, hW0', hτ]
+
+set_option maxHeartbeats 800000 in
+-- This swapped variant repeats the same quadratic arithmetic with the component bounds exchanged.
+theorem localCost_sub_closedForm_le_of_swapped_component_bounds
+    (ctx : LocalContext ι) [CoreMathAssumptions ctx] (g : LocalUnknown)
+    {τ : ℝ}
+    (hτ : 0 ≤ τ)
+    (hfg : |foreground g - foreground (closedFormSolution ctx)| ≤ 4 * τ)
+    (hbg : |background g - background (closedFormSolution ctx)| ≤ 2 * τ) :
+    ctx.localCost g - ctx.localCost (closedFormSolution ctx) ≤
+      20 * (ctx.totalWeight + 1) * τ ^ 2 := by
+  have hα := CoreMathAssumptions.alphaCenterBounded (ctx := ctx)
+  have hW0 : 0 ≤ ctx.totalWeight := (totalWeight_pos ctx).le
+  set x := foreground g - foreground (closedFormSolution ctx)
+  set y := background g - background (closedFormSolution ctx)
+  set α := ctx.alphaCenter
+  set β := 1 - ctx.alphaCenter
+  set W := ctx.totalWeight
+  have hα0 : 0 ≤ α := hα.1
+  have hα1 : α ≤ 1 := hα.2
+  have hβ0 : 0 ≤ β := by simp [β]; linarith
+  have hβ1 : β ≤ 1 := by simp [β]; linarith
+  have hαβ : α + β = 1 := by simp [α, β]
+  have hW0' : 0 ≤ W := by simpa [W] using hW0
+  have hfg_abs := abs_le.mp hfg
+  have hbg_abs := abs_le.mp hbg
+  have hx_abs : -(4 * τ) ≤ x ∧ x ≤ 4 * τ := by
+    simpa [x] using hfg_abs
+  have hy_abs : -(2 * τ) ≤ y ∧ y ≤ 2 * τ := by
+    simpa [y] using hbg_abs
+  have hx_sq : x ^ 2 ≤ (4 * τ) ^ 2 := by
+    nlinarith
+  have hy_sq : y ^ 2 ≤ (2 * τ) ^ 2 := by
+    nlinarith
+  have hsum_sq : x ^ 2 + y ^ 2 ≤ 20 * τ ^ 2 := by
+    nlinarith [hx_sq, hy_sq]
+  have hW_part : W * (x ^ 2 + y ^ 2) ≤ W * (20 * τ ^ 2) := by
+    exact mul_le_mul_of_nonneg_left hsum_sq hW0'
+  have hlin_low : -(4 * τ) ≤ α * x + β * y := by
+    have hαx : α * (-(4 * τ)) ≤ α * x :=
+      mul_le_mul_of_nonneg_left hx_abs.1 hα0
+    have hβy : β * (-(2 * τ)) ≤ β * y :=
+      mul_le_mul_of_nonneg_left hy_abs.1 hβ0
+    calc
+      -(4 * τ) ≤ α * (-(4 * τ)) + β * (-(2 * τ)) := by
+        nlinarith [hαβ, hα0, hα1, hβ0, hβ1, hτ]
+      _ ≤ α * x + β * y := add_le_add hαx hβy
+  have hlin_high : α * x + β * y ≤ 4 * τ := by
+    have hαx : α * x ≤ α * (4 * τ) :=
+      mul_le_mul_of_nonneg_left hx_abs.2 hα0
+    have hβy : β * y ≤ β * (2 * τ) :=
+      mul_le_mul_of_nonneg_left hy_abs.2 hβ0
+    calc
+      α * x + β * y ≤ α * (4 * τ) + β * (2 * τ) := add_le_add hαx hβy
+      _ ≤ 4 * τ := by
+        nlinarith [hαβ, hα0, hα1, hβ0, hβ1, hτ]
+  have hlin_sq : (α * x + β * y) ^ 2 ≤ (4 * τ) ^ 2 := by
+    nlinarith [hlin_low, hlin_high]
+  have hlin_part : (α * x + β * y) ^ 2 ≤ 16 * τ ^ 2 := by
+    nlinarith [hlin_sq]
+  rw [localCost_sub_closedForm_eq ctx g]
+  change
+    (α ^ 2 + W) * x ^ 2 + 2 * (α * β) * (x * y) + (β ^ 2 + W) * y ^ 2 ≤
+      20 * (W + 1) * τ ^ 2
+  have hquad :
+      (α ^ 2 + W) * x ^ 2 + 2 * (α * β) * (x * y) + (β ^ 2 + W) * y ^ 2 =
+        W * (x ^ 2 + y ^ 2) + (α * x + β * y) ^ 2 := by
+    ring
+  rw [hquad]
+  nlinarith [hW_part, hlin_part, hW0', hτ]
 
 end LocalContext
 

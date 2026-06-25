@@ -4,6 +4,7 @@ import FastMLFE2.Theorems.Clamping.ClosedFormBoxInput
 import FastMLFE2.Theorems.Solvability.Invertibility
 import FastMLFE2.Theorems.Solvability.Conditioning
 import FastMLFE2.Theorems.Solvability.ClosedForm
+import FastMLFE2.Theorems.Solvability.GlobalMinimality
 import FastMLFE2.Theorems.Solvability.MeanResidualBounds
 
 namespace FastMLFE2.Theorems
@@ -569,11 +570,11 @@ theorem localInfinityNorm_sub_nearBinaryProxySolution_le
     {τ : ℝ} (hτ : 0 ≤ τ) :
     localInfinityNorm (closedFormSolution ctx - nearBinaryProxySolution ctx τ) ≤ 4 * τ := by
   by_cases hlow : ctx.alphaCenter ≤ τ
-  · simp [nearBinaryProxySolution, hlow]
+  · rw [nearBinaryProxySolution, if_pos hlow]
     exact localInfinityNorm_sub_binaryZeroCtx_le_of_alpha_le_tau
       (ctx := ctx) hI hfg hbg hlow
   · by_cases hhigh : 1 - ctx.alphaCenter ≤ τ
-    · simp [nearBinaryProxySolution, hlow, hhigh]
+    · rw [nearBinaryProxySolution, if_neg hlow, if_pos hhigh]
       exact localInfinityNorm_sub_binaryOneCtx_le_of_one_minus_alpha_le_tau
         (ctx := ctx) hI hfg hbg hhigh
     · have hzero : closedFormSolution ctx - closedFormSolution ctx = 0 := by
@@ -581,6 +582,49 @@ theorem localInfinityNorm_sub_nearBinaryProxySolution_le
         fin_cases i <;> simp
       rw [nearBinaryProxySolution, if_neg hlow, if_neg hhigh, hzero]
       simp [localInfinityNorm, foreground, background, hτ]
+
+theorem localCost_nearBinaryProxySolution_sub_closedForm_le
+    (ctx : LocalContext ι) [CoreMathAssumptions ctx]
+    (hI : 0 ≤ ctx.imageValue ∧ ctx.imageValue ≤ 1)
+    (hfg : ∀ j, 0 ≤ ctx.fgNeighbor j ∧ ctx.fgNeighbor j ≤ 1)
+    (hbg : ∀ j, 0 ≤ ctx.bgNeighbor j ∧ ctx.bgNeighbor j ≤ 1)
+    {τ : ℝ} (hτ : 0 ≤ τ) :
+    ctx.localCost (nearBinaryProxySolution ctx τ) - ctx.localCost (closedFormSolution ctx) ≤
+      20 * (ctx.totalWeight + 1) * τ ^ 2 := by
+  by_cases hlow : ctx.alphaCenter ≤ τ
+  · have hfg' := foreground_closedFormSolution_sub_binaryZeroCtx_le_of_alpha_le_tau
+      (ctx := ctx) hI hfg hbg hlow
+    have hbg' := background_closedFormSolution_sub_binaryZeroCtx_le_of_alpha_le_tau
+      (ctx := ctx) hI hfg hbg hlow
+    have hfg_rev :
+        |foreground (nearBinaryProxySolution ctx τ) - foreground (closedFormSolution ctx)| ≤
+          2 * τ := by
+      simpa [nearBinaryProxySolution, hlow, abs_sub_comm] using hfg'
+    have hbg_rev :
+        |background (nearBinaryProxySolution ctx τ) - background (closedFormSolution ctx)| ≤
+          4 * τ := by
+      simpa [nearBinaryProxySolution, hlow, abs_sub_comm] using hbg'
+    exact localCost_sub_closedForm_le_of_component_bounds
+      (ctx := ctx) (g := nearBinaryProxySolution ctx τ) hτ hfg_rev hbg_rev
+  · by_cases hhigh : 1 - ctx.alphaCenter ≤ τ
+    · have hfg' := foreground_closedFormSolution_sub_binaryOneCtx_le_of_one_minus_alpha_le_tau
+        (ctx := ctx) hI hfg hbg hhigh
+      have hbg' := background_closedFormSolution_sub_binaryOneCtx_le_of_one_minus_alpha_le_tau
+        (ctx := ctx) hI hfg hbg hhigh
+      have hfg_rev :
+          |foreground (nearBinaryProxySolution ctx τ) - foreground (closedFormSolution ctx)| ≤
+            4 * τ := by
+        simpa [nearBinaryProxySolution, hlow, hhigh, foreground, abs_sub_comm] using hfg'
+      have hbg_rev :
+          |background (nearBinaryProxySolution ctx τ) - background (closedFormSolution ctx)| ≤
+            2 * τ := by
+        simpa [nearBinaryProxySolution, hlow, hhigh, background, abs_sub_comm] using hbg'
+      exact localCost_sub_closedForm_le_of_swapped_component_bounds
+        (ctx := ctx) (g := nearBinaryProxySolution ctx τ) hτ hfg_rev hbg_rev
+    · rw [nearBinaryProxySolution, if_neg hlow, if_neg hhigh]
+      have hcoeff : 0 ≤ 20 * (ctx.totalWeight + 1) := by
+        nlinarith [(totalWeight_pos ctx).le]
+      simpa [LocalContext.totalWeight] using mul_nonneg hcoeff (sq_nonneg τ)
 
 end LocalContext
 
