@@ -6,7 +6,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-
 _SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "benchmark_backends.py"
 _SPEC = importlib.util.spec_from_file_location("benchmark_backends", _SCRIPT_PATH)
 assert _SPEC is not None
@@ -101,6 +100,25 @@ def test_build_benchmark_targets_skips_pymatting_ml_cupy_without_cupy(monkeypatc
 
 
 def test_include_cf_flag_is_parsed():
-    args = benchmark_backends.build_parser().parse_args(["--include-cf", "--repeats", "1", "--idle-seconds", "0"])
+    args = benchmark_backends.build_parser().parse_args(
+        ["--include-cf", "--repeats", "1", "--idle-seconds", "0"]
+    )
 
     assert args.include_cf is True
+
+
+def test_include_hypothesis_variants_flag_is_parsed():
+    args = benchmark_backends.build_parser().parse_args(
+        ["--include-hypothesis-variants", "--repeats", "1", "--idle-seconds", "0"]
+    )
+
+    assert args.include_hypothesis_variants is True
+
+
+def test_hypothesis_targets_are_cpu_only():
+    targets = benchmark_backends.build_benchmark_targets(include_hypothesis_variants=True)
+
+    assert "cpu_norm_weights" in targets
+    assert "cpu_symmetric_edges" in targets
+    assert "cpu_fused_resize_rb" in targets
+    assert "gpu_active_rb" not in targets

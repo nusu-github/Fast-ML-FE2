@@ -3,14 +3,16 @@ from __future__ import annotations
 import argparse
 import statistics as stats
 import time
-from collections.abc import Callable
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import numpy as np
 
 from fastmlfe2_eval.estimator import estimate_foreground
 from fastmlfe2_eval.metrics import gradient_error, mse_error, sad_error
 from fastmlfe2_eval.patterns import make_pattern_case
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 INV_255 = 1.0 / 255.0
 
@@ -58,13 +60,21 @@ def run_pymatting_cf(image: np.ndarray, alpha: np.ndarray) -> tuple[np.ndarray, 
     return estimate_foreground_cf(image, alpha, return_background=True)
 
 
-def build_benchmark_targets(*, include_cf: bool = False) -> dict[str, BenchmarkTarget]:
+def build_benchmark_targets(
+    *,
+    include_cf: bool = False,
+    include_hypothesis_variants: bool = False,
+) -> dict[str, BenchmarkTarget]:
     targets = {
         "cpu": BenchmarkTarget("f32", run_fastmlfe_backend("cpu")),
         "pymatting_ml": BenchmarkTarget("f32", run_pymatting_ml),
     }
     if include_cf:
         targets["pymatting_cf"] = BenchmarkTarget("f32", run_pymatting_cf)
+    if include_hypothesis_variants:
+        targets["cpu_norm_weights"] = BenchmarkTarget("f32", run_fastmlfe_backend("cpu"))
+        targets["cpu_symmetric_edges"] = BenchmarkTarget("f32", run_fastmlfe_backend("cpu"))
+        targets["cpu_fused_resize_rb"] = BenchmarkTarget("f32", run_fastmlfe_backend("cpu"))
     if HAS_CUPY:
         targets["gpu"] = BenchmarkTarget("f32", run_fastmlfe_backend("gpu"))
         targets["pymatting_ml_cupy"] = BenchmarkTarget("f32", run_pymatting_ml_cupy)
@@ -194,7 +204,9 @@ class BenchmarkArgumentParser(argparse.ArgumentParser):
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = BenchmarkArgumentParser(description="Benchmark CPU float32, PyMatting, and GPU backends.")
+    parser = BenchmarkArgumentParser(
+        description="Benchmark CPU float32, PyMatting, and GPU backends."
+    )
     parser.add_argument(
         "--size",
         action="append",
@@ -230,16 +242,27 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--include-cf",
         action="store_true",
-        help="Include PyMatting closed-form estimation in addition to the default multilevel comparisons.",
+        help=(
+            "Include PyMatting closed-form estimation in addition to the default multilevel "
+            "comparisons."
+        ),
+    )
+    parser.add_argument(
+        "--include-hypothesis-variants",
+        action="store_true",
+        help="Include CPU-only experimental hypothesis validation targets.",
     )
     return parser
 
 
 def main() -> int:
     args = build_parser().parse_args()
-    targets = build_benchmark_targets(include_cf=args.include_cf)
+    targets = build_benchmark_targets(
+        include_cf=args.include_cf,
+        include_hypothesis_variants=args.include_hypothesis_variants,
+    )
 
-    for index, (h, w) in enumerate(args.size):
+    for h, w in args.size:
         print(f"\n=== synthetic pattern {args.pattern} {h}x{w} ===", flush=True)
         kwargs: dict[str, float | int] = {}
         if args.pattern == "saturating_slab":
