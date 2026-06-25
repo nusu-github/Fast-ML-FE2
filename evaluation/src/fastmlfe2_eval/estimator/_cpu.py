@@ -12,15 +12,24 @@ if TYPE_CHECKING:
     from fastmlfe2_eval.estimator._types import EstimatorParams
 
 _build_level_solver_coefficients = _cpu_impl._build_level_solver_coefficients
+_build_level_solver_coefficients_normalized = (
+    _cpu_impl._build_level_solver_coefficients_normalized
+)
 _resize_nearest_rgb = _cpu_impl._resize_nearest_rgb
 _resize_nearest_scalar = _cpu_impl._resize_nearest_scalar
 _update_red_black_half_step = _cpu_impl._update_red_black_half_step
+_update_red_black_half_step_normalized = _cpu_impl._update_red_black_half_step_normalized
 _update_red_black_half_step_from_previous_level = (
     _cpu_impl._update_red_black_half_step_from_previous_level
 )
 _update_red_black_half_step_from_previous_level_with_boundary_fallback = (
     _cpu_impl._update_red_black_half_step_from_previous_level_with_boundary_fallback
 )
+_build_symmetric_edge_weights = _cpu_impl._build_symmetric_edge_weights
+_update_red_black_half_step_symmetric_edges = (
+    _cpu_impl._update_red_black_half_step_symmetric_edges
+)
+_fused_resize_red_black_level = _cpu_impl._fused_resize_red_black_level
 _estimate_multilevel_foreground_background = _cpu_impl.estimate_multilevel_foreground_background
 _build_resize_index_map = _cpu_impl._build_resize_index_map
 _build_multilevel_shapes_flat = _cpu_impl._build_multilevel_shapes_flat

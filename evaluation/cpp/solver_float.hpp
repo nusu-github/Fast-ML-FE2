@@ -337,6 +337,42 @@ inline void build_level_solver_coefficients(
       background_gain.data());
 }
 
+inline void build_level_solver_coefficients_normalized(
+    Alpha alpha,
+    float regularization,
+    float gradient_weight,
+    Coeff4 lambda_weights,
+    MutableAlpha inverse_weight_sum_plus_one,
+    MutableAlpha foreground_gain,
+    MutableAlpha background_gain
+) {
+  // Temporary compatibility stub for Task 1. Later tasks replace with true normalized weights.
+  const int h = static_cast<int>(alpha.shape(0));
+  const int w = static_cast<int>(alpha.shape(1));
+  const std::size_t pixel_count = static_cast<std::size_t>(h) * static_cast<std::size_t>(w);
+  std::vector<float> raw_weights(pixel_count * kNeighborCount);
+  std::vector<float> inverse_weight_sum(pixel_count);
+  build_level_solver_coefficients_buffer(
+      alpha.data(),
+      h,
+      w,
+      regularization,
+      gradient_weight,
+      raw_weights.data(),
+      inverse_weight_sum.data(),
+      inverse_weight_sum_plus_one.data(),
+      foreground_gain.data(),
+      background_gain.data());
+  for (std::size_t idx = 0; idx < pixel_count; ++idx) {
+    float *dst = lambda_weights.data() + idx * kNeighborCount;
+    const float *src = raw_weights.data() + idx * kNeighborCount;
+    const float inv_w = inverse_weight_sum[idx];
+    for (int d : kNeighborIndices) {
+      dst[d] = src[d] * inv_w;
+    }
+  }
+}
+
 inline void update_red_black_half_step_buffer(
     float *foreground,
     float *background,
@@ -481,6 +517,104 @@ inline void update_red_black_half_step_buffer(
       h,
       w,
       color);
+}
+
+inline void update_red_black_half_step_normalized(
+    MutableImage foreground,
+    MutableImage background,
+    Image image,
+    Alpha alpha,
+    Coeff4 lambda_weights,
+    MutableAlpha inverse_weight_sum_plus_one,
+    MutableAlpha foreground_gain,
+    MutableAlpha background_gain,
+    int h,
+    int w,
+    int color
+) {
+  const std::size_t pixel_count = static_cast<std::size_t>(h) * static_cast<std::size_t>(w);
+  std::vector<float> inverse_weight_sum(pixel_count, 1.0f);
+  update_red_black_half_step_buffer(
+      foreground.data(),
+      background.data(),
+      image.data(),
+      alpha.data(),
+      lambda_weights.data(),
+      inverse_weight_sum.data(),
+      inverse_weight_sum_plus_one.data(),
+      foreground_gain.data(),
+      background_gain.data(),
+      h,
+      w,
+      color);
+}
+
+inline void build_symmetric_edge_weights(
+    Alpha alpha,
+    float regularization,
+    float gradient_weight,
+    Coeff2 horizontal_edges,
+    Coeff2 vertical_edges
+) {
+  (void)alpha;
+  (void)regularization;
+  (void)gradient_weight;
+  const std::size_t horizontal_count =
+      static_cast<std::size_t>(horizontal_edges.shape(0)) *
+      static_cast<std::size_t>(horizontal_edges.shape(1)) * 2;
+  const std::size_t vertical_count =
+      static_cast<std::size_t>(vertical_edges.shape(0)) *
+      static_cast<std::size_t>(vertical_edges.shape(1)) * 2;
+  std::fill_n(horizontal_edges.data(), horizontal_count, 0.0f);
+  std::fill_n(vertical_edges.data(), vertical_count, 0.0f);
+}
+
+inline void update_red_black_half_step_symmetric_edges(
+    MutableImage foreground,
+    MutableImage background,
+    Image image,
+    Alpha alpha,
+    Coeff2 horizontal_edges,
+    Coeff2 vertical_edges,
+    int h,
+    int w,
+    float regularization,
+    float gradient_weight,
+    int color
+) {
+  (void)foreground;
+  (void)background;
+  (void)image;
+  (void)alpha;
+  (void)horizontal_edges;
+  (void)vertical_edges;
+  (void)h;
+  (void)w;
+  (void)regularization;
+  (void)gradient_weight;
+  (void)color;
+  throw std::runtime_error("_update_red_black_half_step_symmetric_edges is not implemented yet");
+}
+
+inline void fused_resize_red_black_level(
+    MutableImage foreground,
+    MutableImage background,
+    Image image,
+    Alpha alpha,
+    MutableImage previous_foreground,
+    MutableImage previous_background,
+    float regularization,
+    float gradient_weight
+) {
+  (void)foreground;
+  (void)background;
+  (void)image;
+  (void)alpha;
+  (void)previous_foreground;
+  (void)previous_background;
+  (void)regularization;
+  (void)gradient_weight;
+  throw std::runtime_error("_fused_resize_red_black_level is not implemented yet");
 }
 
 inline void estimate_multilevel_foreground_background(
