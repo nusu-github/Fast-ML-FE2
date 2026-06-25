@@ -552,15 +552,248 @@ theorem localInfinityNorm_sub_binaryOneCtx_le_of_one_minus_alpha_le_tau
     exact le_trans (by simpa [background] using hbg') hτ
   simpa [localInfinityNorm, foreground, background] using max_le hfg4 hbg4
 
+def foregroundWeightedAbsDistance (ctx : LocalContext ι) (x y : LocalUnknown) : ℝ :=
+  ctx.alphaCenter * |foreground x - foreground y|
+
+def foregroundWeightedSqDistance (ctx : LocalContext ι) (x y : LocalUnknown) : ℝ :=
+  ctx.alphaCenter * (foreground x - foreground y) ^ 2
+
+noncomputable def binaryZeroProxySolution (ctx : LocalContext ι) : LocalUnknown :=
+  ![ctx.foregroundMean,
+    ctx.backgroundMean + (ctx.imageValue - ctx.backgroundMean) / (ctx.totalWeight + 1)]
+
+noncomputable def binaryOneProxySolution (ctx : LocalContext ι) : LocalUnknown :=
+  ![ctx.foregroundMean + (ctx.imageValue - ctx.foregroundMean) / (ctx.totalWeight + 1),
+    ctx.backgroundMean]
+
+theorem foregroundWeightedAbsDistance_closedForm_binaryZeroProxy_le
+    (ctx : LocalContext ι) [CoreMathAssumptions ctx]
+    (hI : 0 ≤ ctx.imageValue ∧ ctx.imageValue ≤ 1)
+    (hfg : ∀ j, 0 ≤ ctx.fgNeighbor j ∧ ctx.fgNeighbor j ≤ 1)
+    (hbg : ∀ j, 0 ≤ ctx.bgNeighbor j ∧ ctx.bgNeighbor j ≤ 1) :
+    foregroundWeightedAbsDistance ctx (closedFormSolution ctx) (binaryZeroProxySolution ctx) ≤
+      2 * ctx.alphaCenter ^ 2 := by
+  have hα := CoreMathAssumptions.alphaCenterBounded (ctx := ctx)
+  have hfg' := abs_foreground_closedFormSolution_sub_foregroundMean_le ctx hI hfg hbg
+  unfold foregroundWeightedAbsDistance binaryZeroProxySolution
+  calc
+    ctx.alphaCenter *
+        |foreground (closedFormSolution ctx) -
+          foreground ![ctx.foregroundMean,
+            ctx.backgroundMean + (ctx.imageValue - ctx.backgroundMean) /
+              (ctx.totalWeight + 1)]| ≤
+        ctx.alphaCenter * (2 * ctx.alphaCenter) := by
+          exact mul_le_mul_of_nonneg_left (by simpa [foreground] using hfg') hα.1
+    _ = 2 * ctx.alphaCenter ^ 2 := by ring
+
+theorem foregroundWeightedAbsDistance_closedForm_binaryOneProxy_le
+    (ctx : LocalContext ι) [CoreMathAssumptions ctx]
+    (hI : 0 ≤ ctx.imageValue ∧ ctx.imageValue ≤ 1)
+    (hfg : ∀ j, 0 ≤ ctx.fgNeighbor j ∧ ctx.fgNeighbor j ≤ 1)
+    (hbg : ∀ j, 0 ≤ ctx.bgNeighbor j ∧ ctx.bgNeighbor j ≤ 1) :
+    foregroundWeightedAbsDistance ctx (closedFormSolution ctx) (binaryOneProxySolution ctx) ≤
+      4 * ctx.alphaCenter * (1 - ctx.alphaCenter) := by
+  have hα := CoreMathAssumptions.alphaCenterBounded (ctx := ctx)
+  have hfg' := foreground_closedFormSolution_sub_binaryOneCtx_le ctx hI hfg hbg
+  unfold foregroundWeightedAbsDistance binaryOneProxySolution
+  calc
+    ctx.alphaCenter *
+        |foreground (closedFormSolution ctx) -
+          foreground ![ctx.foregroundMean + (ctx.imageValue - ctx.foregroundMean) /
+              (ctx.totalWeight + 1),
+            ctx.backgroundMean]| ≤
+        ctx.alphaCenter * (4 * (1 - ctx.alphaCenter)) := by
+          exact mul_le_mul_of_nonneg_left (by simpa [foreground] using hfg') hα.1
+    _ = 4 * ctx.alphaCenter * (1 - ctx.alphaCenter) := by ring
+
+theorem foregroundWeightedSqDistance_closedForm_binaryZeroProxy_le
+    (ctx : LocalContext ι) [CoreMathAssumptions ctx]
+    (hI : 0 ≤ ctx.imageValue ∧ ctx.imageValue ≤ 1)
+    (hfg : ∀ j, 0 ≤ ctx.fgNeighbor j ∧ ctx.fgNeighbor j ≤ 1)
+    (hbg : ∀ j, 0 ≤ ctx.bgNeighbor j ∧ ctx.bgNeighbor j ≤ 1) :
+    foregroundWeightedSqDistance ctx (closedFormSolution ctx) (binaryZeroProxySolution ctx) ≤
+      4 * ctx.alphaCenter ^ 3 := by
+  have hα := CoreMathAssumptions.alphaCenterBounded (ctx := ctx)
+  have hfg' := abs_foreground_closedFormSolution_sub_foregroundMean_le ctx hI hfg hbg
+  unfold foregroundWeightedSqDistance binaryZeroProxySolution
+  have hsquare :
+      (foreground (closedFormSolution ctx) -
+        foreground ![ctx.foregroundMean,
+          ctx.backgroundMean + (ctx.imageValue - ctx.backgroundMean) /
+            (ctx.totalWeight + 1)]) ^ 2 ≤
+        (2 * ctx.alphaCenter) ^ 2 := by
+    exact (sq_le_sq).2
+      (by
+        have hbound : 0 ≤ 2 * ctx.alphaCenter := by nlinarith
+        simpa [foreground, abs_of_nonneg hbound] using hfg')
+  calc
+    ctx.alphaCenter *
+        (foreground (closedFormSolution ctx) -
+          foreground ![ctx.foregroundMean,
+            ctx.backgroundMean + (ctx.imageValue - ctx.backgroundMean) /
+              (ctx.totalWeight + 1)]) ^ 2 ≤
+        ctx.alphaCenter * (2 * ctx.alphaCenter) ^ 2 := by
+          exact mul_le_mul_of_nonneg_left hsquare hα.1
+    _ = 4 * ctx.alphaCenter ^ 3 := by ring
+
+theorem foregroundWeightedSqDistance_closedForm_binaryOneProxy_le
+    (ctx : LocalContext ι) [CoreMathAssumptions ctx]
+    (hI : 0 ≤ ctx.imageValue ∧ ctx.imageValue ≤ 1)
+    (hfg : ∀ j, 0 ≤ ctx.fgNeighbor j ∧ ctx.fgNeighbor j ≤ 1)
+    (hbg : ∀ j, 0 ≤ ctx.bgNeighbor j ∧ ctx.bgNeighbor j ≤ 1) :
+    foregroundWeightedSqDistance ctx (closedFormSolution ctx) (binaryOneProxySolution ctx) ≤
+      16 * ctx.alphaCenter * (1 - ctx.alphaCenter) ^ 2 := by
+  have hα := CoreMathAssumptions.alphaCenterBounded (ctx := ctx)
+  have hfg' := foreground_closedFormSolution_sub_binaryOneCtx_le ctx hI hfg hbg
+  unfold foregroundWeightedSqDistance binaryOneProxySolution
+  have hsquare :
+      (foreground (closedFormSolution ctx) -
+        foreground ![ctx.foregroundMean + (ctx.imageValue - ctx.foregroundMean) /
+            (ctx.totalWeight + 1),
+          ctx.backgroundMean]) ^ 2 ≤
+        (4 * (1 - ctx.alphaCenter)) ^ 2 := by
+    exact (sq_le_sq).2
+      (by
+        have hbound : 0 ≤ 4 * (1 - ctx.alphaCenter) := by nlinarith
+        simpa [foreground, abs_of_nonneg hbound] using hfg')
+  calc
+    ctx.alphaCenter *
+        (foreground (closedFormSolution ctx) -
+          foreground ![ctx.foregroundMean + (ctx.imageValue - ctx.foregroundMean) /
+              (ctx.totalWeight + 1),
+            ctx.backgroundMean]) ^ 2 ≤
+        ctx.alphaCenter * (4 * (1 - ctx.alphaCenter)) ^ 2 := by
+          exact mul_le_mul_of_nonneg_left hsquare hα.1
+    _ = 16 * ctx.alphaCenter * (1 - ctx.alphaCenter) ^ 2 := by ring
+
 noncomputable def nearBinaryProxySolution (ctx : LocalContext ι) (τ : ℝ) : LocalUnknown :=
   if ctx.alphaCenter ≤ τ then
-    ![ctx.foregroundMean,
-      ctx.backgroundMean + (ctx.imageValue - ctx.backgroundMean) / (ctx.totalWeight + 1)]
+    binaryZeroProxySolution ctx
   else if 1 - ctx.alphaCenter ≤ τ then
-    ![ctx.foregroundMean + (ctx.imageValue - ctx.foregroundMean) / (ctx.totalWeight + 1),
-      ctx.backgroundMean]
+    binaryOneProxySolution ctx
   else
     closedFormSolution ctx
+
+noncomputable def nearBinaryProxySolutionAsym
+    (ctx : LocalContext ι) (τlow τhigh : ℝ) : LocalUnknown :=
+  if ctx.alphaCenter ≤ τlow then
+    binaryZeroProxySolution ctx
+  else if 1 - ctx.alphaCenter ≤ τhigh then
+    binaryOneProxySolution ctx
+  else
+    closedFormSolution ctx
+
+theorem foregroundWeightedAbsDistance_closedForm_nearBinaryProxySolutionAsym_le
+    (ctx : LocalContext ι) [CoreMathAssumptions ctx]
+    (hI : 0 ≤ ctx.imageValue ∧ ctx.imageValue ≤ 1)
+    (hfg : ∀ j, 0 ≤ ctx.fgNeighbor j ∧ ctx.fgNeighbor j ≤ 1)
+    (hbg : ∀ j, 0 ≤ ctx.bgNeighbor j ∧ ctx.bgNeighbor j ≤ 1)
+    {τlow τhigh : ℝ} (hτlow : 0 ≤ τlow) (hτhigh : 0 ≤ τhigh) :
+    foregroundWeightedAbsDistance ctx (closedFormSolution ctx)
+        (nearBinaryProxySolutionAsym ctx τlow τhigh) ≤
+      2 * τlow ^ 2 + 4 * τhigh := by
+  have hα := CoreMathAssumptions.alphaCenterBounded (ctx := ctx)
+  by_cases hlow : ctx.alphaCenter ≤ τlow
+  · have hfg' := foreground_closedFormSolution_sub_binaryZeroCtx_le_of_alpha_le_tau
+      (ctx := ctx) hI hfg hbg hlow
+    rw [nearBinaryProxySolutionAsym, if_pos hlow]
+    unfold foregroundWeightedAbsDistance binaryZeroProxySolution
+    calc
+      ctx.alphaCenter *
+          |foreground (closedFormSolution ctx) -
+            foreground ![ctx.foregroundMean,
+              ctx.backgroundMean + (ctx.imageValue - ctx.backgroundMean) /
+                (ctx.totalWeight + 1)]| ≤
+          ctx.alphaCenter * (2 * τlow) := by
+            exact mul_le_mul_of_nonneg_left (by simpa [foreground] using hfg') hα.1
+      _ ≤ τlow * (2 * τlow) := by nlinarith
+      _ ≤ 2 * τlow ^ 2 + 4 * τhigh := by nlinarith
+  · by_cases hhigh : 1 - ctx.alphaCenter ≤ τhigh
+    · have hfg' := foreground_closedFormSolution_sub_binaryOneCtx_le_of_one_minus_alpha_le_tau
+        (ctx := ctx) hI hfg hbg hhigh
+      rw [nearBinaryProxySolutionAsym, if_neg hlow, if_pos hhigh]
+      unfold foregroundWeightedAbsDistance binaryOneProxySolution
+      calc
+        ctx.alphaCenter *
+            |foreground (closedFormSolution ctx) -
+              foreground ![ctx.foregroundMean + (ctx.imageValue - ctx.foregroundMean) /
+                  (ctx.totalWeight + 1),
+                ctx.backgroundMean]| ≤
+            ctx.alphaCenter * (4 * τhigh) := by
+              exact mul_le_mul_of_nonneg_left (by simpa [foreground] using hfg') hα.1
+        _ ≤ 1 * (4 * τhigh) := by
+              exact mul_le_mul_of_nonneg_right hα.2 (by nlinarith)
+        _ ≤ 2 * τlow ^ 2 + 4 * τhigh := by nlinarith [sq_nonneg τlow]
+    · rw [nearBinaryProxySolutionAsym, if_neg hlow, if_neg hhigh]
+      simp [foregroundWeightedAbsDistance]
+      nlinarith [sq_nonneg τlow]
+
+theorem foregroundWeightedSqDistance_closedForm_nearBinaryProxySolutionAsym_le
+    (ctx : LocalContext ι) [CoreMathAssumptions ctx]
+    (hI : 0 ≤ ctx.imageValue ∧ ctx.imageValue ≤ 1)
+    (hfg : ∀ j, 0 ≤ ctx.fgNeighbor j ∧ ctx.fgNeighbor j ≤ 1)
+    (hbg : ∀ j, 0 ≤ ctx.bgNeighbor j ∧ ctx.bgNeighbor j ≤ 1)
+    {τlow τhigh : ℝ} (hτlow : 0 ≤ τlow) (hτhigh : 0 ≤ τhigh) :
+    foregroundWeightedSqDistance ctx (closedFormSolution ctx)
+        (nearBinaryProxySolutionAsym ctx τlow τhigh) ≤
+      4 * τlow ^ 3 + 16 * τhigh ^ 2 := by
+  have hα := CoreMathAssumptions.alphaCenterBounded (ctx := ctx)
+  by_cases hlow : ctx.alphaCenter ≤ τlow
+  · have hfg' := foreground_closedFormSolution_sub_binaryZeroCtx_le_of_alpha_le_tau
+      (ctx := ctx) hI hfg hbg hlow
+    rw [nearBinaryProxySolutionAsym, if_pos hlow]
+    unfold foregroundWeightedSqDistance binaryZeroProxySolution
+    have hsquare :
+        (foreground (closedFormSolution ctx) -
+          foreground ![ctx.foregroundMean,
+            ctx.backgroundMean + (ctx.imageValue - ctx.backgroundMean) /
+              (ctx.totalWeight + 1)]) ^ 2 ≤
+          (2 * τlow) ^ 2 := by
+      exact (sq_le_sq).2
+        (by
+          have hbound : 0 ≤ 2 * τlow := by nlinarith
+          simpa [foreground, abs_of_nonneg hbound] using hfg')
+    calc
+      ctx.alphaCenter *
+          (foreground (closedFormSolution ctx) -
+            foreground ![ctx.foregroundMean,
+              ctx.backgroundMean + (ctx.imageValue - ctx.backgroundMean) /
+                (ctx.totalWeight + 1)]) ^ 2 ≤
+          ctx.alphaCenter * (2 * τlow) ^ 2 := by
+            exact mul_le_mul_of_nonneg_left hsquare hα.1
+      _ ≤ τlow * (2 * τlow) ^ 2 := by
+            exact mul_le_mul_of_nonneg_right hlow (sq_nonneg (2 * τlow))
+      _ ≤ 4 * τlow ^ 3 + 16 * τhigh ^ 2 := by nlinarith [sq_nonneg τhigh]
+  · by_cases hhigh : 1 - ctx.alphaCenter ≤ τhigh
+    · have hfg' := foreground_closedFormSolution_sub_binaryOneCtx_le_of_one_minus_alpha_le_tau
+        (ctx := ctx) hI hfg hbg hhigh
+      rw [nearBinaryProxySolutionAsym, if_neg hlow, if_pos hhigh]
+      unfold foregroundWeightedSqDistance binaryOneProxySolution
+      have hsquare :
+          (foreground (closedFormSolution ctx) -
+            foreground ![ctx.foregroundMean + (ctx.imageValue - ctx.foregroundMean) /
+                (ctx.totalWeight + 1),
+              ctx.backgroundMean]) ^ 2 ≤
+            (4 * τhigh) ^ 2 := by
+        exact (sq_le_sq).2
+          (by
+            have hbound : 0 ≤ 4 * τhigh := by nlinarith
+            simpa [foreground, abs_of_nonneg hbound] using hfg')
+      calc
+        ctx.alphaCenter *
+            (foreground (closedFormSolution ctx) -
+              foreground ![ctx.foregroundMean + (ctx.imageValue - ctx.foregroundMean) /
+                  (ctx.totalWeight + 1),
+                ctx.backgroundMean]) ^ 2 ≤
+            ctx.alphaCenter * (4 * τhigh) ^ 2 := by
+              exact mul_le_mul_of_nonneg_left hsquare hα.1
+        _ ≤ 1 * (4 * τhigh) ^ 2 := by
+              exact mul_le_mul_of_nonneg_right hα.2 (sq_nonneg (4 * τhigh))
+        _ ≤ 4 * τlow ^ 3 + 16 * τhigh ^ 2 := by
+              nlinarith [pow_nonneg hτlow 3]
+    · rw [nearBinaryProxySolutionAsym, if_neg hlow, if_neg hhigh]
+      simp [foregroundWeightedSqDistance]
+      nlinarith [sq_nonneg τhigh, mul_nonneg hτlow (sq_nonneg τlow)]
 
 theorem localInfinityNorm_sub_nearBinaryProxySolution_le
     (ctx : LocalContext ι) [CoreMathAssumptions ctx]
@@ -618,7 +851,8 @@ theorem localCost_nearBinaryProxySolution_sub_closedForm_le
       have hbg_rev :
           |background (nearBinaryProxySolution ctx τ) - background (closedFormSolution ctx)| ≤
             2 * τ := by
-        simpa [nearBinaryProxySolution, hlow, hhigh, background, abs_sub_comm] using hbg'
+        simpa [nearBinaryProxySolution, binaryOneProxySolution, hlow, hhigh, background,
+          abs_sub_comm] using hbg'
       exact localCost_sub_closedForm_le_of_swapped_component_bounds
         (ctx := ctx) (g := nearBinaryProxySolution ctx τ) hτ hfg_rev hbg_rev
     · rw [nearBinaryProxySolution, if_neg hlow, if_neg hhigh]

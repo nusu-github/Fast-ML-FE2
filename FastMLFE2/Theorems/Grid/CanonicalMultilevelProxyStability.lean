@@ -151,6 +151,23 @@ noncomputable abbrev canonicalMultilevelRunSeries (levels : List RealLevelSpec) 
   ProxySimulationWitness.runSeries (canonicalLevelRunW data gain τ hgain_nonneg hτ
     hheight hwidth hgrid hgain himage hnear) levels
 
+theorem canonicalMultilevelRunSeries_le_weightedRunSeries
+    (runGapBudget : RealLevelSpec → ℝ)
+    (hbudget :
+      ∀ spec,
+        canonicalOneStepRunSeries
+          data gain τ hgain_nonneg hτ hheight hwidth hgrid hgain himage hnear spec ≤
+        runGapBudget spec)
+    (levels : List RealLevelSpec) :
+    canonicalMultilevelRunSeries
+        data gain τ hgain_nonneg hτ hheight hwidth hgrid hgain himage hnear levels ≤
+      ProxySimulationWitness.weightedRunSeries
+        (canonicalLevelRunW data gain τ hgain_nonneg hτ hheight hwidth hgrid hgain himage hnear)
+        runGapBudget levels := by
+  exact ProxySimulationWitness.runSeries_le_weightedRunSeries
+    (canonicalLevelRunW data gain τ hgain_nonneg hτ hheight hwidth hgrid hgain himage hnear)
+    runGapBudget hbudget levels
+
 @[simp] theorem canonicalLevelRunW_exactStep_eq
     (spec : RealLevelSpec)
     (state : SomeGridState) :
@@ -230,6 +247,34 @@ theorem canonical_multilevel_exact_vs_proxy_le
   simpa [canonicalLevelRunW, canonicalLevelRunW_exactRun_eq, canonicalLevelRunW_proxyRun_eq,
       canonicalMultilevelRunSeries, gridStateDistance_self]
     using hmain
+
+theorem canonical_multilevel_exact_vs_proxy_le_weightedRunSeries
+    (runGapBudget : RealLevelSpec → ℝ)
+    (hbudget :
+      ∀ spec,
+        canonicalOneStepRunSeries
+          data gain τ hgain_nonneg hτ hheight hwidth hgrid hgain himage hnear spec ≤
+        runGapBudget spec)
+    (src : RealLevelSpec)
+    (state : GridState src.height src.width)
+    (levels : List RealLevelSpec) :
+    gridStateDistance (multilevelRun (gridDataFamilyBuilder data) ⟨src, state⟩ levels).1
+        (multilevelRun (gridDataFamilyBuilder data) ⟨src, state⟩ levels).2
+        (cast (by
+          simpa using congrArg
+            (fun spec : RealLevelSpec => GridState spec.height spec.width)
+            ((canonical_multilevel_exact_proxy_same_spec
+              data gain τ hgain_nonneg hτ hheight hwidth hgrid hgain himage hnear src state
+              levels).symm))
+          (canonicalProxyMultilevelRun data τ ⟨src, state⟩ levels).2) ≤
+      ProxySimulationWitness.weightedRunSeries
+        (canonicalLevelRunW data gain τ hgain_nonneg hτ hheight hwidth hgrid hgain himage hnear)
+        runGapBudget levels := by
+  exact (canonical_multilevel_exact_vs_proxy_le
+    data gain τ hgain_nonneg hτ hheight hwidth hgrid hgain himage hnear src state levels).trans
+    (canonicalMultilevelRunSeries_le_weightedRunSeries
+      data gain τ hgain_nonneg hτ hheight hwidth hgrid hgain himage hnear
+      runGapBudget hbudget levels)
 
 theorem canonical_single_level_exact_vs_proxy_le
     (src target : RealLevelSpec)

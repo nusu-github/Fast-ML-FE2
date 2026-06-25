@@ -101,6 +101,14 @@ theorem totalWeight_add_alphaQuadratic_is_local_eigenvalue (ctx : LocalContext �
 noncomputable def localConditionNumber (ctx : LocalContext ι) : ℝ :=
   (ctx.totalWeight + alphaQuadratic ctx) / ctx.totalWeight
 
+noncomputable def localConditionUpperEnvelope (W : ℝ) : ℝ :=
+  1 + 1 / W
+
+noncomputable def localRoundoffEnvelope
+    (ctx : LocalContext ι)
+    (constant unitRoundoff : ℝ) : ℝ :=
+  constant * localConditionNumber ctx * unitRoundoff
+
 theorem localConditionNumber_eq_one_add_alphaQuadratic_div_totalWeight
     (ctx : LocalContext ι) [CoreMathAssumptions ctx] :
     localConditionNumber ctx = 1 + alphaQuadratic ctx / ctx.totalWeight := by
@@ -121,6 +129,63 @@ theorem localConditionNumber_upper_bound
   gcongr
   · exact (totalWeight_pos ctx).le
   · exact alphaQuadratic_le_one ctx
+
+theorem localConditionNumber_le_upperEnvelope
+    (ctx : LocalContext ι) [CoreMathAssumptions ctx] :
+    localConditionNumber ctx ≤ localConditionUpperEnvelope ctx.totalWeight := by
+  simpa [localConditionUpperEnvelope] using localConditionNumber_upper_bound ctx
+
+theorem localConditionUpperEnvelope_anti_mono
+    {W₁ W₂ : ℝ}
+    (hW₁ : 0 < W₁)
+    (hW₁W₂ : W₁ ≤ W₂) :
+    localConditionUpperEnvelope W₂ ≤ localConditionUpperEnvelope W₁ := by
+  have hW₂ : 0 < W₂ := lt_of_lt_of_le hW₁ hW₁W₂
+  unfold localConditionUpperEnvelope
+  have hinv : 1 / W₂ ≤ 1 / W₁ := by
+    rw [div_le_div_iff₀ hW₂ hW₁]
+    nlinarith
+  linarith
+
+theorem localConditionNumber_le_upperEnvelope_of_totalWeight_ge
+    (ctx : LocalContext ι) [CoreMathAssumptions ctx]
+    {Wmin : ℝ}
+    (hWmin : 0 < Wmin)
+    (hWmin_le : Wmin ≤ ctx.totalWeight) :
+    localConditionNumber ctx ≤ localConditionUpperEnvelope Wmin := by
+  exact (localConditionNumber_le_upperEnvelope ctx).trans
+    (localConditionUpperEnvelope_anti_mono hWmin hWmin_le)
+
+theorem localRoundoffEnvelope_le_of_conditionNumber_le
+    (ctx : LocalContext ι)
+    {constant unitRoundoff κmax ε : ℝ}
+    (hconstant : 0 ≤ constant)
+    (hunit : 0 ≤ unitRoundoff)
+    (hκ : localConditionNumber ctx ≤ κmax)
+    (hbudget : constant * κmax * unitRoundoff ≤ ε) :
+    localRoundoffEnvelope ctx constant unitRoundoff ≤ ε := by
+  unfold localRoundoffEnvelope
+  have hmul₁ :
+      constant * localConditionNumber ctx ≤ constant * κmax :=
+    mul_le_mul_of_nonneg_left hκ hconstant
+  have hmul₂ :
+      constant * localConditionNumber ctx * unitRoundoff ≤
+        constant * κmax * unitRoundoff :=
+    mul_le_mul_of_nonneg_right hmul₁ hunit
+  exact hmul₂.trans hbudget
+
+theorem localRoundoffEnvelope_le_of_totalWeight_ge
+    (ctx : LocalContext ι) [CoreMathAssumptions ctx]
+    {constant unitRoundoff Wmin ε : ℝ}
+    (hconstant : 0 ≤ constant)
+    (hunit : 0 ≤ unitRoundoff)
+    (hWmin : 0 < Wmin)
+    (hWmin_le : Wmin ≤ ctx.totalWeight)
+    (hbudget : constant * localConditionUpperEnvelope Wmin * unitRoundoff ≤ ε) :
+    localRoundoffEnvelope ctx constant unitRoundoff ≤ ε :=
+  localRoundoffEnvelope_le_of_conditionNumber_le ctx hconstant hunit
+    (localConditionNumber_le_upperEnvelope_of_totalWeight_ge ctx hWmin hWmin_le)
+    hbudget
 
 theorem localConditionNumber_eq_best_case_of_alpha_half
     (ctx : LocalContext ι) [CoreMathAssumptions ctx]

@@ -44,6 +44,41 @@ private theorem normalMatrix_quadratic_form_nonneg
     show a * (a * x ^ 2 + 2 * c * (x * y) + b * y ^ 2) =
         (a * x + c * y) ^ 2 + (a * b - c ^ 2) * y ^ 2 by ring]
 
+/-- The local normal matrix is strictly positive on every nonzero local direction. -/
+theorem normalMatrix_quadratic_form_pos_of_ne_zero
+    (ctx : LocalContext ι) [CoreMathAssumptions ctx] {d : LocalUnknown}
+    (hd : d ≠ 0) :
+    0 < (ctx.alphaCenter ^ 2 + ctx.totalWeight) * foreground d ^ 2 +
+      2 * (ctx.alphaCenter * (1 - ctx.alphaCenter)) * (foreground d * background d) +
+      ((1 - ctx.alphaCenter) ^ 2 + ctx.totalWeight) * background d ^ 2 := by
+  set x := foreground d
+  set y := background d
+  have hxy_ne : x ≠ 0 ∨ y ≠ 0 := by
+    by_contra h
+    push_neg at h
+    rcases h with ⟨hx, hy⟩
+    apply hd
+    ext i
+    fin_cases i
+    · simpa [x, foreground] using hx
+    · simpa [y, background] using hy
+  have hsq_pos : 0 < x ^ 2 + y ^ 2 := by
+    rcases hxy_ne with hx | hy
+    · nlinarith [sq_pos_of_ne_zero hx, sq_nonneg y]
+    · nlinarith [sq_nonneg x, sq_pos_of_ne_zero hy]
+  have hW : 0 < ctx.totalWeight := totalWeight_pos ctx
+  have hlinear_nonneg : 0 ≤ (ctx.alphaCenter * x + (1 - ctx.alphaCenter) * y) ^ 2 :=
+    sq_nonneg _
+  have hdecomp :
+      (ctx.alphaCenter ^ 2 + ctx.totalWeight) * x ^ 2 +
+        2 * (ctx.alphaCenter * (1 - ctx.alphaCenter)) * (x * y) +
+        ((1 - ctx.alphaCenter) ^ 2 + ctx.totalWeight) * y ^ 2 =
+      ctx.totalWeight * (x ^ 2 + y ^ 2) +
+        (ctx.alphaCenter * x + (1 - ctx.alphaCenter) * y) ^ 2 := by
+    ring
+  rw [hdecomp]
+  nlinarith [mul_pos hW hsq_pos, hlinear_nonneg]
+
 /-- The neighbor contribution to localCost splits as a sum of individual terms.
 Each `(f - fj)^2` expands to `f^2 - 2*f*fj + fj^2`, yielding W*f^2 - 2*fS*f + ∑wj*fj^2`. -/
 private theorem neighborSum_expand (ctx : LocalContext ι) (f b : ℝ) :
@@ -125,6 +160,34 @@ theorem localCost_closedFormSolution_le
       (background g - background (closedFormSolution ctx)))
   simp only [foreground_mkLocalUnknown, background_mkLocalUnknown] at hqf
   linarith [localCost_sub_closedForm_eq ctx g]
+
+/-- The closed-form solution has a strict local cost gap away from the minimizer. -/
+theorem localCost_sub_closedForm_pos_of_ne
+    (ctx : LocalContext ι) [CoreMathAssumptions ctx] {g : LocalUnknown}
+    (hg : g ≠ closedFormSolution ctx) :
+    0 < ctx.localCost g - ctx.localCost (closedFormSolution ctx) := by
+  let d : LocalUnknown :=
+    mkLocalUnknown
+      (foreground g - foreground (closedFormSolution ctx))
+      (background g - background (closedFormSolution ctx))
+  have hd : d ≠ 0 := by
+    intro hzero
+    apply hg
+    ext i
+    fin_cases i
+    · have hfg : foreground d = 0 := by rw [hzero]; rfl
+      simp [d] at hfg
+      change foreground g = foreground (closedFormSolution ctx)
+      rw [foreground_closedFormSolution]
+      linarith
+    · have hbg : background d = 0 := by rw [hzero]; rfl
+      simp [d] at hbg
+      change background g = background (closedFormSolution ctx)
+      rw [background_closedFormSolution]
+      linarith
+  have hqf := normalMatrix_quadratic_form_pos_of_ne_zero (ctx := ctx) (d := d) hd
+  rw [localCost_sub_closedForm_eq ctx g]
+  simpa [d] using hqf
 
 set_option maxHeartbeats 800000 in
 -- The proof finishes with polynomial arithmetic over the expanded quadratic form.

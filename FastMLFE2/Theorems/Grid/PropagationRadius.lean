@@ -43,6 +43,22 @@ theorem mem_propagationNeighborhood_succ
       ∃ r ∈ N p, q ∈ propagationNeighborhood N k r := by
   simp [propagationNeighborhood, Finset.mem_biUnion]
 
+/-- Union of the `k`-step dependency neighborhoods for all pixels in an evaluation support. -/
+def propagationSupport
+    (N : Neighborhood κ)
+    (k : Nat)
+    (S : Finset κ) : Finset κ :=
+  S.biUnion (propagationNeighborhood N k)
+
+theorem mem_propagationSupport
+    (N : Neighborhood κ)
+    (k : Nat)
+    (S : Finset κ)
+    (q : κ) :
+    q ∈ propagationSupport N k S ↔
+      ∃ p ∈ S, q ∈ propagationNeighborhood N k p := by
+  simp [propagationSupport, Finset.mem_biUnion]
+
 end Neighborhood
 
 namespace LocalContextBuilder
@@ -133,6 +149,24 @@ theorem jacobiIterate_eq_of_StateEqOn
         (Neighborhood.mem_propagationNeighborhood_succ (N := N) (k := k) (p := p) (q := r)).2
           ⟨q, hq, hr⟩
 
+theorem jacobiIterate_eq_on_of_StateEqOn
+    {builder : LocalContextBuilder κ η}
+    {N : Neighborhood κ}
+    [DecidableEq κ]
+    (hlocal : BuilderLocal builder N)
+    (S : Finset κ)
+    (k : Nat)
+    {state₁ state₂ : PixelState κ}
+    (hEq : StateEqOn (Neighborhood.propagationSupport N k S) state₁ state₂) :
+    StateEqOn S (jacobiIterate builder k state₁) (jacobiIterate builder k state₂) := by
+  intro p hp
+  exact jacobiIterate_eq_of_StateEqOn hlocal p k
+    (by
+      intro q hq
+      exact hEq q <|
+        (Neighborhood.mem_propagationSupport (N := N) (k := k) (S := S) (q := q)).2
+          ⟨p, hp, hq⟩)
+
 theorem blurFusionIterate_eq_of_StateEqOn
     {builder : LocalContextBuilder κ η}
     {N : Neighborhood κ}
@@ -158,6 +192,26 @@ theorem blurFusionIterate_eq_of_StateEqOn
       exact hEq r <|
         (Neighborhood.mem_propagationNeighborhood_succ (N := N) (k := k) (p := p) (q := r)).2
           ⟨q, hq, hr⟩
+
+theorem blurFusionIterate_eq_on_of_StateEqOn
+    {builder : LocalContextBuilder κ η}
+    {N : Neighborhood κ}
+    [DecidableEq κ]
+    (hlocal : BuilderLocal builder N)
+    (S : Finset κ)
+    (k : Nat)
+    {state₁ state₂ : PixelState κ}
+    (hEq : StateEqOn (Neighborhood.propagationSupport N k S) state₁ state₂) :
+    StateEqOn S
+      (Approximation.LocalContextBuilder.blurFusionIterate builder k state₁)
+      (Approximation.LocalContextBuilder.blurFusionIterate builder k state₂) := by
+  intro p hp
+  exact blurFusionIterate_eq_of_StateEqOn hlocal p k
+    (by
+      intro q hq
+      exact hEq q <|
+        (Neighborhood.mem_propagationSupport (N := N) (k := k) (S := S) (q := q)).2
+          ⟨p, hp, hq⟩)
 
 theorem blurFusionX1_eq_of_StateEqOn
     {builder : LocalContextBuilder κ η}
@@ -207,6 +261,23 @@ theorem jacobiIterate_eq_of_StateEqOn
     (CanonicalPixelData.canonicalBuilder_local data)
     p k hEq
 
+theorem jacobiIterate_eq_on_of_StateEqOn
+    (data : CanonicalPixelData κ η)
+    (S : Finset κ)
+    (k : Nat)
+    {state₁ state₂ : PixelState κ}
+    (hEq : StateEqOn
+      (Neighborhood.propagationSupport data.canonicalNeighborhood k S)
+      state₁ state₂) :
+    StateEqOn S
+      (LocalContextBuilder.jacobiIterate data.canonicalBuilder k state₁)
+      (LocalContextBuilder.jacobiIterate data.canonicalBuilder k state₂) := by
+  exact LocalContextBuilder.jacobiIterate_eq_on_of_StateEqOn
+    (builder := data.canonicalBuilder)
+    (N := data.canonicalNeighborhood)
+    (CanonicalPixelData.canonicalBuilder_local data)
+    S k hEq
+
 theorem blurFusionIterate_eq_of_StateEqOn
     (data : CanonicalPixelData κ η)
     (p : κ)
@@ -222,6 +293,23 @@ theorem blurFusionIterate_eq_of_StateEqOn
     (N := data.canonicalNeighborhood)
     (CanonicalPixelData.canonicalBuilder_local data)
     p k hEq
+
+theorem blurFusionIterate_eq_on_of_StateEqOn
+    (data : CanonicalPixelData κ η)
+    (S : Finset κ)
+    (k : Nat)
+    {state₁ state₂ : PixelState κ}
+    (hEq : StateEqOn
+      (Neighborhood.propagationSupport data.canonicalNeighborhood k S)
+      state₁ state₂) :
+    StateEqOn S
+      (Approximation.LocalContextBuilder.blurFusionIterate data.canonicalBuilder k state₁)
+      (Approximation.LocalContextBuilder.blurFusionIterate data.canonicalBuilder k state₂) := by
+  exact LocalContextBuilder.blurFusionIterate_eq_on_of_StateEqOn
+    (builder := data.canonicalBuilder)
+    (N := data.canonicalNeighborhood)
+    (CanonicalPixelData.canonicalBuilder_local data)
+    S k hEq
 
 end CanonicalPixelData
 

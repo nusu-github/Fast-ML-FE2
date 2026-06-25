@@ -71,6 +71,14 @@ def runSeries
   | target :: rest =>
       gainProduct W rest * W.runGap target + runSeries W rest
 
+def weightedRunSeries
+    {σ : RealLevelSpec → Type*}
+    (W : ProxySimulationWitness σ)
+    (runGapBudget : RealLevelSpec → ℝ) : List RealLevelSpec → ℝ
+  | [] => 0
+  | target :: rest =>
+      gainProduct W rest * runGapBudget target + weightedRunSeries W runGapBudget rest
+
 def iterateRunSeries
     {σ : RealLevelSpec → Type*}
     (W : ProxySimulationWitness σ)
@@ -136,6 +144,24 @@ theorem runSeries_nonneg
       have hterm : 0 ≤ gainProduct W rest * W.runGap target := by
         exact mul_nonneg hprod (W.runGap_nonneg target)
       simpa [runSeries] using add_nonneg hterm ih
+
+theorem runSeries_le_weightedRunSeries
+    {σ : RealLevelSpec → Type*}
+    (W : ProxySimulationWitness σ)
+    (runGapBudget : RealLevelSpec → ℝ)
+    (hbudget : ∀ spec, W.runGap spec ≤ runGapBudget spec)
+    (levels : List RealLevelSpec) :
+    runSeries W levels ≤ weightedRunSeries W runGapBudget levels := by
+  induction levels with
+  | nil =>
+      simp [runSeries, weightedRunSeries]
+  | cons target rest ih =>
+      have hprod : 0 ≤ gainProduct W rest := gainProduct_nonneg W rest
+      have hterm :
+          gainProduct W rest * W.runGap target ≤
+            gainProduct W rest * runGapBudget target := by
+        exact mul_le_mul_of_nonneg_left (hbudget target) hprod
+      simpa [runSeries, weightedRunSeries] using add_le_add hterm ih
 
 theorem iterateRunSeries_nonneg
     {σ : RealLevelSpec → Type*}
