@@ -6,12 +6,12 @@ Validate the most immediately actionable optimization and proof hypotheses for F
 without changing the mathematical meaning of the current estimator. The first validation
 package covers two coordinated tracks:
 
-- Performance track: hypotheses 1-4, focused on CPU/GPU implementation variants and
-  benchmark evidence.
+- Performance track: hypotheses 1, 2, and 4, focused on CPU implementation variants and
+  benchmark evidence in the current non-CUDA environment.
 - Lean track: hypotheses 5-6, focused on theorem statements that connect the existing
   near-binary implementation behavior to explicit quality bounds.
 
-This design intentionally does not implement hypotheses 7-11. They remain roadmap items
+This design intentionally does not implement hypotheses 3 or 7-11. They remain roadmap items
 until the first package produces performance and proof evidence.
 
 ## Current Context
@@ -25,6 +25,8 @@ The evaluation harness implements practical CPU and GPU estimators. The CPU path
 through nanobind, while the GPU path uses CuPy raw kernels. Both use the same local
 mean-residual mathematics but differ from the canonical Lean simultaneous-Jacobi surface in
 important implementation details, especially red-black sweeps and fused resize/update paths.
+This validation package assumes the current environment has no CUDA-capable GPU, so GPU
+experiments are documented as follow-up work rather than implemented or benchmarked now.
 
 The first validation package should measure those implementation details directly while
 keeping Lean proof work scoped to local exact-vs-proxy claims that can later be lifted to
@@ -34,7 +36,8 @@ grid and multilevel results.
 
 In scope:
 
-- Add benchmarkable implementation variants for hypotheses 1-4 behind explicit opt-in paths.
+- Add benchmarkable CPU implementation variants for hypotheses 1, 2, and 4 behind explicit
+  opt-in paths.
 - Add pytest coverage that compares each variant against the current implementation using
   numeric tolerances, not bit equality.
 - Add or draft Lean theorem statements for hypotheses 5-6 in the existing theorem hierarchy.
@@ -42,7 +45,8 @@ In scope:
 
 Out of scope for this package:
 
-- Replacing the default CPU/GPU estimator path before evidence is collected.
+- Replacing the default CPU estimator path before evidence is collected.
+- Implementing or benchmarking CUDA/GPU variants in this environment.
 - Proving red-black global equivalence in Lean.
 - Implementing dependency-cone pruning, global PCG/SOR solvers, or mixed precision.
 - Optimizing asymmetric low/high thresholds or level-wise threshold allocation beyond
@@ -127,12 +131,13 @@ Expected benefit:
 - Avoid launching roughly half of the threads that immediately return.
 - Reduce branch overhead and improve occupancy behavior.
 
-Validation:
+Deferred validation:
 
-- Add a GPU variant selected explicitly by benchmark code.
-- Compare against current GPU and CPU outputs.
-- Measure kernel time and full estimator time.
-- Skip GPU tests cleanly when CuPy is unavailable, following current test style.
+- Do not implement or benchmark this variant in the current package because this environment
+  has no CUDA-capable GPU.
+- Keep the hypothesis as a follow-up item for a CUDA environment.
+- When CUDA is available, add a GPU variant selected explicitly by benchmark code, compare
+  against current GPU and CPU outputs, and measure kernel time plus full estimator time.
 
 Risks:
 
@@ -142,8 +147,7 @@ Risks:
 Follow-up candidate:
 
 - Precompute low/middle/high alpha index lists for red and black parities and run branchless
-  kernels. This should not be part of the first implementation unless the compact parity launch
-  already shows a clear win.
+  kernels after the compact parity launch has been validated in a CUDA environment.
 
 ### Hypothesis 4: Fuse CPU Resize and First Red-Black Update
 
@@ -265,7 +269,9 @@ Each performance variant should be benchmarked on:
 - Patterns: `saturating_slab`, `centered_vertical_step`, `shifted_vertical_step_pair`,
   `checkerboard`, and at least one random seeded image/alpha case.
 - Sizes: small correctness sizes, `256x256`, `1024x1024`, and `1536x1536` where practical.
-- Backends: CPU for hypotheses 1, 2, 4; GPU for hypothesis 3.
+- Backends: CPU for hypotheses 1, 2, and 4.
+
+Hypothesis 3 is excluded from this benchmark matrix until a CUDA environment is available.
 
 Metrics:
 
@@ -318,6 +324,7 @@ Gate 4: integration decision
 
 If this package succeeds, the next package should consider:
 
+- Hypothesis 3: active-pixel-only GPU red-black launches in a CUDA environment.
 - Hypothesis 7: asymmetric low/high thresholds for foreground-weighted metrics.
 - Hypothesis 8: per-level threshold allocation using multilevel stability coefficients.
 - Hypothesis 9: dependency-cone pruning for sparse translucent supports.
