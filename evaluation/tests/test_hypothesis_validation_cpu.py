@@ -149,3 +149,43 @@ def test_normalized_red_black_half_step_matches_baseline():
 
     np.testing.assert_allclose(norm_foreground, base_foreground, rtol=2e-6, atol=2e-6)
     np.testing.assert_allclose(norm_background, base_background, rtol=2e-6, atol=2e-6)
+
+
+def test_symmetric_edge_weights_reconstruct_baseline_internal_edges():
+    rng = np.random.default_rng(31415)
+    alpha = rng.random((6, 8), dtype=np.float32)
+    neighbor_weights, *_ = _baseline_coefficients(alpha, 5e-3, 0.1)
+    horizontal = np.empty((6, 7, 2), dtype=np.float32)
+    vertical = np.empty((5, 8, 2), dtype=np.float32)
+
+    cpu_backend._build_symmetric_edge_weights(
+        alpha, np.float32(5e-3), np.float32(0.1), horizontal, vertical
+    )
+
+    for y in range(alpha.shape[0]):
+        for x in range(alpha.shape[1] - 1):
+            expected = neighbor_weights[y, x, 1]
+            np.testing.assert_allclose(horizontal[y, x, :], expected, rtol=1e-6, atol=1e-7)
+            np.testing.assert_allclose(
+                expected, neighbor_weights[y, x + 1, 0], rtol=1e-6, atol=1e-7
+            )
+    for y in range(alpha.shape[0] - 1):
+        for x in range(alpha.shape[1]):
+            expected = neighbor_weights[y, x, 3]
+            np.testing.assert_allclose(vertical[y, x, :], expected, rtol=1e-6, atol=1e-7)
+            np.testing.assert_allclose(
+                expected, neighbor_weights[y + 1, x, 2], rtol=1e-6, atol=1e-7
+            )
+
+
+def test_symmetric_edge_weights_accept_degenerate_edge_buffers():
+    alpha = np.array([[0.25, 0.75]], dtype=np.float32)
+    horizontal = np.empty((1, 1, 2), dtype=np.float32)
+    vertical = np.empty((0, 2, 2), dtype=np.float32)
+
+    cpu_backend._build_symmetric_edge_weights(
+        alpha, np.float32(5e-3), np.float32(0.1), horizontal, vertical
+    )
+
+    np.testing.assert_allclose(horizontal[0, 0, :], 0.055, rtol=1e-6, atol=1e-7)
+    assert vertical.shape == (0, 2, 2)

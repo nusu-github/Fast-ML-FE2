@@ -556,17 +556,48 @@ inline void build_symmetric_edge_weights(
     Coeff2 horizontal_edges,
     Coeff2 vertical_edges
 ) {
-  (void)alpha;
-  (void)regularization;
-  (void)gradient_weight;
-  const std::size_t horizontal_count =
-      static_cast<std::size_t>(horizontal_edges.shape(0)) *
-      static_cast<std::size_t>(horizontal_edges.shape(1)) * 2;
-  const std::size_t vertical_count =
-      static_cast<std::size_t>(vertical_edges.shape(0)) *
-      static_cast<std::size_t>(vertical_edges.shape(1)) * 2;
-  std::fill_n(horizontal_edges.data(), horizontal_count, 0.0f);
-  std::fill_n(vertical_edges.data(), vertical_count, 0.0f);
+  const int h = static_cast<int>(alpha.shape(0));
+  const int w = static_cast<int>(alpha.shape(1));
+
+  for (int y = 0; y < h; ++y) {
+    for (int x = 0; x + 1 < w; ++x) {
+      const std::size_t left = scalar_index(
+          static_cast<std::size_t>(y),
+          static_cast<std::size_t>(x),
+          static_cast<std::size_t>(w));
+      const std::size_t right = scalar_index(
+          static_cast<std::size_t>(y),
+          static_cast<std::size_t>(x + 1),
+          static_cast<std::size_t>(w));
+      const float weight =
+          regularization + gradient_weight * std::fabs(alpha.data()[left] - alpha.data()[right]);
+      const std::size_t edge = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w - 1) +
+                                static_cast<std::size_t>(x)) *
+                               2;
+      horizontal_edges.data()[edge] = weight;
+      horizontal_edges.data()[edge + 1] = weight;
+    }
+  }
+
+  for (int y = 0; y + 1 < h; ++y) {
+    for (int x = 0; x < w; ++x) {
+      const std::size_t up = scalar_index(
+          static_cast<std::size_t>(y),
+          static_cast<std::size_t>(x),
+          static_cast<std::size_t>(w));
+      const std::size_t down = scalar_index(
+          static_cast<std::size_t>(y + 1),
+          static_cast<std::size_t>(x),
+          static_cast<std::size_t>(w));
+      const float weight =
+          regularization + gradient_weight * std::fabs(alpha.data()[up] - alpha.data()[down]);
+      const std::size_t edge = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) +
+                                static_cast<std::size_t>(x)) *
+                               2;
+      vertical_edges.data()[edge] = weight;
+      vertical_edges.data()[edge + 1] = weight;
+    }
+  }
 }
 
 inline void update_red_black_half_step_symmetric_edges(
