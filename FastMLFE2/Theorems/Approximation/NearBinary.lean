@@ -551,6 +551,37 @@ theorem localInfinityNorm_sub_binaryOneCtx_le_of_one_minus_alpha_le_tau
     exact le_trans (by simpa [background] using hbg') hτ
   simpa [localInfinityNorm, foreground, background] using max_le hfg4 hbg4
 
+noncomputable def nearBinaryProxySolution (ctx : LocalContext ι) (τ : ℝ) : LocalUnknown :=
+  if ctx.alphaCenter ≤ τ then
+    ![ctx.foregroundMean,
+      ctx.backgroundMean + (ctx.imageValue - ctx.backgroundMean) / (ctx.totalWeight + 1)]
+  else if 1 - ctx.alphaCenter ≤ τ then
+    ![ctx.foregroundMean + (ctx.imageValue - ctx.foregroundMean) / (ctx.totalWeight + 1),
+      ctx.backgroundMean]
+  else
+    closedFormSolution ctx
+
+theorem localInfinityNorm_sub_nearBinaryProxySolution_le
+    (ctx : LocalContext ι) [CoreMathAssumptions ctx]
+    (hI : 0 ≤ ctx.imageValue ∧ ctx.imageValue ≤ 1)
+    (hfg : ∀ j, 0 ≤ ctx.fgNeighbor j ∧ ctx.fgNeighbor j ≤ 1)
+    (hbg : ∀ j, 0 ≤ ctx.bgNeighbor j ∧ ctx.bgNeighbor j ≤ 1)
+    {τ : ℝ} (hτ : 0 ≤ τ) :
+    localInfinityNorm (closedFormSolution ctx - nearBinaryProxySolution ctx τ) ≤ 4 * τ := by
+  by_cases hlow : ctx.alphaCenter ≤ τ
+  · simp [nearBinaryProxySolution, hlow]
+    exact localInfinityNorm_sub_binaryZeroCtx_le_of_alpha_le_tau
+      (ctx := ctx) hI hfg hbg hlow
+  · by_cases hhigh : 1 - ctx.alphaCenter ≤ τ
+    · simp [nearBinaryProxySolution, hlow, hhigh]
+      exact localInfinityNorm_sub_binaryOneCtx_le_of_one_minus_alpha_le_tau
+        (ctx := ctx) hI hfg hbg hhigh
+    · have hzero : closedFormSolution ctx - closedFormSolution ctx = 0 := by
+        ext i
+        fin_cases i <;> simp
+      rw [nearBinaryProxySolution, if_neg hlow, if_neg hhigh, hzero]
+      simp [localInfinityNorm, foreground, background, hτ]
+
 end LocalContext
 
 end FastMLFE2.Theorems
