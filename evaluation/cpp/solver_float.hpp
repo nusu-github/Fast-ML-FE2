@@ -627,25 +627,98 @@ inline void update_red_black_half_step_symmetric_edges(
   throw std::runtime_error("_update_red_black_half_step_symmetric_edges is not implemented yet");
 }
 
+inline void validate_fused_resize_red_black_shapes(
+    MutableImage foreground,
+    MutableImage background,
+    Image image,
+    Alpha alpha,
+    Image previous_foreground,
+    Image previous_background
+) {
+  const int h = static_cast<int>(alpha.shape(0));
+  const int w = static_cast<int>(alpha.shape(1));
+  const int prev_h = static_cast<int>(previous_foreground.shape(0));
+  const int prev_w = static_cast<int>(previous_foreground.shape(1));
+
+  if (h <= 0 || w <= 0 || prev_h <= 0 || prev_w <= 0) {
+    throw std::runtime_error("_fused_resize_red_black_level: image levels must be non-empty");
+  }
+  if (static_cast<int>(foreground.shape(0)) != h || static_cast<int>(foreground.shape(1)) != w ||
+      static_cast<int>(background.shape(0)) != h || static_cast<int>(background.shape(1)) != w ||
+      static_cast<int>(image.shape(0)) != h || static_cast<int>(image.shape(1)) != w) {
+    throw std::runtime_error("_fused_resize_red_black_level: current-level shapes must match alpha");
+  }
+  if (static_cast<int>(previous_background.shape(0)) != prev_h ||
+      static_cast<int>(previous_background.shape(1)) != prev_w) {
+    throw std::runtime_error("_fused_resize_red_black_level: previous-level shapes must match");
+  }
+}
+
 inline void fused_resize_red_black_level(
     MutableImage foreground,
     MutableImage background,
     Image image,
     Alpha alpha,
-    MutableImage previous_foreground,
-    MutableImage previous_background,
+    Image previous_foreground,
+    Image previous_background,
     float regularization,
     float gradient_weight
 ) {
-  (void)foreground;
-  (void)background;
-  (void)image;
-  (void)alpha;
-  (void)previous_foreground;
-  (void)previous_background;
-  (void)regularization;
-  (void)gradient_weight;
-  throw std::runtime_error("_fused_resize_red_black_level is not implemented yet");
+  validate_fused_resize_red_black_shapes(
+      foreground, background, image, alpha, previous_foreground, previous_background);
+
+  const int h = static_cast<int>(alpha.shape(0));
+  const int w = static_cast<int>(alpha.shape(1));
+  const int prev_h = static_cast<int>(previous_foreground.shape(0));
+  const int prev_w = static_cast<int>(previous_foreground.shape(1));
+  const std::size_t pixel_count = static_cast<std::size_t>(h) * static_cast<std::size_t>(w);
+
+  resize_nearest_rgb_buffer(foreground.data(), previous_foreground.data(), prev_h, prev_w, h, w);
+  resize_nearest_rgb_buffer(background.data(), previous_background.data(), prev_h, prev_w, h, w);
+
+  std::vector<float> neighbor_weights(pixel_count * kNeighborCount);
+  std::vector<float> inverse_weight_sum(pixel_count);
+  std::vector<float> inverse_weight_sum_plus_one(pixel_count);
+  std::vector<float> foreground_gain(pixel_count);
+  std::vector<float> background_gain(pixel_count);
+
+  build_level_solver_coefficients_buffer(
+      alpha.data(),
+      h,
+      w,
+      regularization,
+      gradient_weight,
+      neighbor_weights.data(),
+      inverse_weight_sum.data(),
+      inverse_weight_sum_plus_one.data(),
+      foreground_gain.data(),
+      background_gain.data());
+  update_red_black_half_step_buffer(
+      foreground.data(),
+      background.data(),
+      image.data(),
+      alpha.data(),
+      neighbor_weights.data(),
+      inverse_weight_sum.data(),
+      inverse_weight_sum_plus_one.data(),
+      foreground_gain.data(),
+      background_gain.data(),
+      h,
+      w,
+      static_cast<int>(SweepColor::red));
+  update_red_black_half_step_buffer(
+      foreground.data(),
+      background.data(),
+      image.data(),
+      alpha.data(),
+      neighbor_weights.data(),
+      inverse_weight_sum.data(),
+      inverse_weight_sum_plus_one.data(),
+      foreground_gain.data(),
+      background_gain.data(),
+      h,
+      w,
+      static_cast<int>(SweepColor::black));
 }
 
 inline void estimate_multilevel_foreground_background(

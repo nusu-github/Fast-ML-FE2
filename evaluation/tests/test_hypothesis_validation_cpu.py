@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from fastmlfe2_eval.estimator import _cpu as cpu_backend
 
@@ -189,3 +190,84 @@ def test_symmetric_edge_weights_accept_degenerate_edge_buffers():
 
     np.testing.assert_allclose(horizontal[0, 0, :], 0.055, rtol=1e-6, atol=1e-7)
     assert vertical.shape == (0, 2, 2)
+
+
+def test_fused_resize_red_black_level_matches_resize_then_two_half_steps():
+    rng = np.random.default_rng(27182)
+    h_prev, w_prev = 5, 4
+    h, w = 8, 7
+    previous_foreground = rng.random((h_prev, w_prev, 3), dtype=np.float32)
+    previous_background = rng.random((h_prev, w_prev, 3), dtype=np.float32)
+    image = rng.random((h, w, 3), dtype=np.float32)
+    alpha = rng.random((h, w), dtype=np.float32)
+
+    resized_foreground = np.empty((h, w, 3), dtype=np.float32)
+    resized_background = np.empty((h, w, 3), dtype=np.float32)
+    cpu_backend._resize_nearest_rgb(resized_foreground, previous_foreground)
+    cpu_backend._resize_nearest_rgb(resized_background, previous_background)
+
+    coeffs = _baseline_coefficients(alpha, 5e-3, 0.1)
+    cpu_backend._update_red_black_half_step(
+        resized_foreground, resized_background, image, alpha, *coeffs, h, w, 0
+    )
+    cpu_backend._update_red_black_half_step(
+        resized_foreground, resized_background, image, alpha, *coeffs, h, w, 1
+    )
+
+    fused_foreground = np.empty((h, w, 3), dtype=np.float32)
+    fused_background = np.empty((h, w, 3), dtype=np.float32)
+    cpu_backend._fused_resize_red_black_level(
+        fused_foreground,
+        fused_background,
+        image,
+        alpha,
+        previous_foreground,
+        previous_background,
+        np.float32(5e-3),
+        np.float32(0.1),
+    )
+
+    np.testing.assert_allclose(fused_foreground, resized_foreground, rtol=2e-6, atol=2e-6)
+    np.testing.assert_allclose(fused_background, resized_background, rtol=2e-6, atol=2e-6)
+
+
+def test_fused_resize_red_black_level_rejects_mismatched_current_shapes():
+    previous_foreground = np.zeros((2, 2, 3), dtype=np.float32)
+    previous_background = np.zeros((2, 2, 3), dtype=np.float32)
+    foreground = np.empty((3, 4, 3), dtype=np.float32)
+    background = np.empty((4, 4, 3), dtype=np.float32)
+    image = np.zeros((4, 4, 3), dtype=np.float32)
+    alpha = np.zeros((4, 4), dtype=np.float32)
+
+    with pytest.raises(RuntimeError, match="current-level shapes"):
+        cpu_backend._fused_resize_red_black_level(
+            foreground,
+            background,
+            image,
+            alpha,
+            previous_foreground,
+            previous_background,
+            np.float32(5e-3),
+            np.float32(0.1),
+        )
+
+
+def test_fused_resize_red_black_level_rejects_mismatched_previous_shapes():
+    previous_foreground = np.zeros((2, 2, 3), dtype=np.float32)
+    previous_background = np.zeros((2, 3, 3), dtype=np.float32)
+    foreground = np.empty((4, 4, 3), dtype=np.float32)
+    background = np.empty((4, 4, 3), dtype=np.float32)
+    image = np.zeros((4, 4, 3), dtype=np.float32)
+    alpha = np.zeros((4, 4), dtype=np.float32)
+
+    with pytest.raises(RuntimeError, match="previous-level shapes"):
+        cpu_backend._fused_resize_red_black_level(
+            foreground,
+            background,
+            image,
+            alpha,
+            previous_foreground,
+            previous_background,
+            np.float32(5e-3),
+            np.float32(0.1),
+        )
