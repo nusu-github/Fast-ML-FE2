@@ -346,7 +346,7 @@ inline void build_level_solver_coefficients_normalized(
     MutableAlpha foreground_gain,
     MutableAlpha background_gain
 ) {
-  // Temporary compatibility stub for Task 1. Later tasks replace with true normalized weights.
+  // Reuse the baseline builder, then cache w_j / W as the normalized neighbor weights.
   const int h = static_cast<int>(alpha.shape(0));
   const int w = static_cast<int>(alpha.shape(1));
   const std::size_t pixel_count = static_cast<std::size_t>(h) * static_cast<std::size_t>(w);
