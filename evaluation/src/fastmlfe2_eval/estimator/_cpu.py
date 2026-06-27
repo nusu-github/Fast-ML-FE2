@@ -4,7 +4,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from fastmlfe2_eval.estimator import _cpu_impl
+from fastmlfe2_eval.estimator import _cpu_impl  # ty: ignore[unresolved-import]
+from fastmlfe2_eval.estimator._types import compute_initial_means
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -31,6 +32,8 @@ _update_red_black_half_step_symmetric_edges = (
 )
 _fused_resize_red_black_level = _cpu_impl._fused_resize_red_black_level
 _estimate_multilevel_foreground_background = _cpu_impl.estimate_multilevel_foreground_background
+_estimate_opaque_foreground = _cpu_impl._estimate_opaque_foreground
+_estimate_transparent_background = _cpu_impl._estimate_transparent_background
 _build_resize_index_map = _cpu_impl._build_resize_index_map
 _build_multilevel_shapes_flat = _cpu_impl._build_multilevel_shapes_flat
 
@@ -38,6 +41,21 @@ __all__ = [
     "estimate_multilevel_foreground_background",
     "prepare_cpu_estimator_inputs",
 ]
+
+
+def _classify_alpha_constant(alpha: NDArray[np.float32]) -> int:
+    if alpha.size == 0:
+        return -1
+    first = alpha[0, 0]
+    if first == np.float32(0.0):
+        if alpha[-1, -1] != np.float32(0.0):
+            return -1
+        return 0 if np.all(alpha == np.float32(0.0)) else -1
+    if first == np.float32(1.0):
+        if alpha[-1, -1] != np.float32(1.0):
+            return -1
+        return 1 if np.all(alpha == np.float32(1.0)) else -1
+    return -1
 
 
 def _resize_index_map(src_size: int, dst_size: int) -> np.ndarray:
@@ -103,6 +121,14 @@ def estimate_multilevel_foreground_background(
         raise ValueError(msg)
 
     image_f32, alpha_f32 = _require_cpu_float32_c_contiguous(input_image, input_alpha)
+
+    if params.n_small_iterations == 0 and params.n_big_iterations == 0:
+        fg_mean, bg_mean = compute_initial_means(image_f32, alpha_f32)
+        foreground = np.empty_like(image_f32, dtype=np.float32)
+        background = np.empty_like(image_f32, dtype=np.float32)
+        foreground[...] = fg_mean.reshape(1, 1, 3)
+        background[...] = bg_mean.reshape(1, 1, 3)
+        return foreground, background
 
     foreground = np.empty_like(image_f32, dtype=np.float32)
     background = np.empty_like(image_f32, dtype=np.float32)

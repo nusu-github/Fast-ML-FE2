@@ -14,6 +14,7 @@ from fastmlfe2_eval.estimator._cpu import (
     _update_red_black_half_step_from_previous_level_with_boundary_fallback,
     prepare_cpu_estimator_inputs,
 )
+from fastmlfe2_eval.estimator._types import EstimatorParams
 
 
 def _build_cached_kernel_inputs(alpha, eps, omega):
@@ -66,6 +67,286 @@ def test_cpu_backend_public_surface_is_minimal():
         "estimate_multilevel_foreground_background",
         "prepare_cpu_estimator_inputs",
     ]
+
+
+def test_cpu_classifies_constant_alpha_in_one_scan():
+    zeros = np.zeros((4, 5), dtype=np.float32)
+    ones = np.ones((4, 5), dtype=np.float32)
+    mixed = zeros.copy()
+    mixed[0, 0] = np.float32(1.0)
+    other = np.full((4, 5), np.float32(0.5))
+
+    assert cpu_backend._classify_alpha_constant(zeros) == 0
+    assert cpu_backend._classify_alpha_constant(ones) == 1
+    assert cpu_backend._classify_alpha_constant(mixed) == -1
+    assert cpu_backend._classify_alpha_constant(other) == -1
+
+
+def test_cpu_classifies_last_mismatch_without_full_scan(monkeypatch):
+    alpha = np.zeros((4, 5), dtype=np.float32)
+    alpha[-1, -1] = np.float32(0.5)
+
+    def fail_all(*args, **kwargs):
+        raise AssertionError("endpoint mismatch should reject before scanning all alpha values")
+
+    monkeypatch.setattr(np, "all", fail_all)
+
+    assert cpu_backend._classify_alpha_constant(alpha) == -1
+
+
+def test_cpu_estimator_short_circuits_all_zero_iteration_schedule(monkeypatch):
+    from fastmlfe2_eval.estimator._types import compute_initial_means
+
+    rng = np.random.default_rng(123)
+    image = rng.random((16, 16, 3)).astype(np.float32)
+    alpha = rng.random((16, 16)).astype(np.float32)
+    expected_fg, expected_bg = compute_initial_means(image, alpha)
+
+    def fail_estimate(*args, **kwargs):
+        raise AssertionError("all-zero iteration schedules should not call the CPU kernel")
+
+    monkeypatch.setattr(cpu_backend, "_estimate_multilevel_foreground_background", fail_estimate)
+
+    foreground, background = estimate_foreground(
+        image,
+        alpha,
+        backend="cpu",
+        return_background=True,
+        n_small_iterations=0,
+        n_big_iterations=0,
+    )
+
+    expected_foreground = np.broadcast_to(expected_fg.reshape(1, 1, 3), foreground.shape)
+    expected_background = np.broadcast_to(expected_bg.reshape(1, 1, 3), background.shape)
+    np.testing.assert_allclose(foreground, expected_foreground)
+    np.testing.assert_allclose(background, expected_background)
+
+
+def test_cpu_opaque_foreground_only_zero_iterations_matches_initial_mean():
+    from fastmlfe2_eval.estimator._types import compute_initial_means
+
+    image = np.random.default_rng(20260806).random((16, 16, 3)).astype(np.float32)
+    alpha = np.ones((16, 16), dtype=np.float32)
+    expected_fg, _ = compute_initial_means(image, alpha)
+
+    foreground = estimate_foreground(
+        image,
+        alpha,
+        backend="cpu",
+        return_background=False,
+        n_small_iterations=0,
+        n_big_iterations=0,
+    )
+
+    expected = np.broadcast_to(expected_fg.reshape(1, 1, 3), foreground.shape)
+    np.testing.assert_array_equal(foreground, expected)
+
+
+def test_cpu_transparent_foreground_only_zero_iterations_still_short_circuits(monkeypatch):
+    image = np.random.default_rng(20260810).random((16, 16, 3)).astype(np.float32)
+    alpha = np.zeros((16, 16), dtype=np.float32)
+
+    def fail_estimate(*args, **kwargs):
+        raise AssertionError("transparent foreground-only CPU path should not run estimator")
+
+    monkeypatch.setattr(cpu_backend, "estimate_multilevel_foreground_background", fail_estimate)
+
+    foreground = estimate_foreground(
+        image,
+        alpha,
+        backend="cpu",
+        return_background=False,
+        n_small_iterations=0,
+        n_big_iterations=0,
+    )
+
+    np.testing.assert_array_equal(foreground, np.zeros_like(image))
+
+
+def test_cpu_transparent_foreground_only_short_circuits_estimator(monkeypatch):
+    image = np.random.default_rng(20260731).random((16, 16, 3)).astype(np.float32)
+    alpha = np.zeros((16, 16), dtype=np.float32)
+
+    def fail_estimate(*args, **kwargs):
+        raise AssertionError("transparent foreground-only CPU path should not run estimator")
+
+    monkeypatch.setattr(cpu_backend, "estimate_multilevel_foreground_background", fail_estimate)
+
+    foreground = estimate_foreground(
+        image,
+        alpha,
+        backend="cpu",
+        return_background=False,
+    )
+
+    np.testing.assert_array_equal(foreground, np.zeros_like(image))
+
+
+def test_cpu_opaque_foreground_only_uses_specialized_foreground_solver(monkeypatch):
+    image = np.random.default_rng(20260803).random((16, 16, 3)).astype(np.float32)
+    alpha = np.ones((16, 16), dtype=np.float32)
+    expected = np.full_like(image, 0.25)
+    calls = 0
+
+    def fake_estimate_opaque_foreground(
+        foreground,
+        image_arg,
+        regularization,
+        n_small,
+        n_big,
+        small,
+    ):
+        nonlocal calls
+        calls += 1
+        assert image_arg is image
+        assert regularization == np.float32(5e-3)
+        assert n_small == 10
+        assert n_big == 2
+        assert small == 32
+        foreground[...] = expected
+
+    def fail_estimate(*args, **kwargs):
+        raise AssertionError("opaque foreground-only CPU path should not run full estimator")
+
+    monkeypatch.setattr(cpu_backend, "_estimate_opaque_foreground", fake_estimate_opaque_foreground)
+    monkeypatch.setattr(cpu_backend, "estimate_multilevel_foreground_background", fail_estimate)
+
+    foreground = estimate_foreground(
+        image,
+        alpha,
+        backend="cpu",
+        return_background=False,
+    )
+
+    assert calls == 1
+    np.testing.assert_array_equal(foreground, expected)
+
+
+def test_cpu_opaque_foreground_only_matches_full_estimator_foreground():
+    image = np.random.default_rng(20260804).random((32, 32, 3)).astype(np.float32)
+    alpha = np.ones((32, 32), dtype=np.float32)
+
+    foreground_only = estimate_foreground(
+        image,
+        alpha,
+        backend="cpu",
+        return_background=False,
+    )
+    foreground_full, background_full = cpu_backend.estimate_multilevel_foreground_background(
+        image,
+        alpha,
+        EstimatorParams(),
+    )
+
+    np.testing.assert_allclose(foreground_only, foreground_full, atol=1e-6)
+    np.testing.assert_array_equal(background_full, np.zeros_like(background_full))
+
+
+def test_cpu_transparent_return_background_uses_specialized_background_solver(monkeypatch):
+    image = np.random.default_rng(20260814).random((16, 16, 3)).astype(np.float32)
+    alpha = np.zeros((16, 16), dtype=np.float32)
+    expected_background = np.full_like(image, 0.75)
+    calls = 0
+
+    def fake_estimate_transparent_background(
+        background,
+        image_arg,
+        regularization,
+        n_small,
+        n_big,
+        small,
+    ):
+        nonlocal calls
+        calls += 1
+        assert image_arg is image
+        assert regularization == np.float32(5e-3)
+        assert n_small == 10
+        assert n_big == 2
+        assert small == 32
+        background[...] = expected_background
+
+    def fail_estimate(*args, **kwargs):
+        raise AssertionError("transparent CPU path should not run full estimator")
+
+    monkeypatch.setattr(
+        cpu_backend,
+        "_estimate_transparent_background",
+        fake_estimate_transparent_background,
+    )
+    monkeypatch.setattr(cpu_backend, "estimate_multilevel_foreground_background", fail_estimate)
+
+    foreground, background = estimate_foreground(
+        image,
+        alpha,
+        backend="cpu",
+        return_background=True,
+    )
+
+    assert calls == 1
+    np.testing.assert_array_equal(foreground, np.zeros_like(image))
+    np.testing.assert_array_equal(background, expected_background)
+
+
+def test_cpu_transparent_background_matches_full_estimator_background():
+    image = np.random.default_rng(20260815).random((32, 32, 3)).astype(np.float32)
+    alpha = np.zeros((32, 32), dtype=np.float32)
+
+    foreground, background = estimate_foreground(
+        image,
+        alpha,
+        backend="cpu",
+        return_background=True,
+    )
+    foreground_full, background_full = cpu_backend.estimate_multilevel_foreground_background(
+        image,
+        alpha,
+        EstimatorParams(),
+    )
+
+    np.testing.assert_array_equal(foreground, np.zeros_like(foreground))
+    np.testing.assert_array_equal(foreground_full, np.zeros_like(foreground_full))
+    np.testing.assert_allclose(background, background_full, atol=1e-6)
+
+
+def test_cpu_opaque_return_background_uses_specialized_foreground_solver(monkeypatch):
+    image = np.random.default_rng(20260816).random((16, 16, 3)).astype(np.float32)
+    alpha = np.ones((16, 16), dtype=np.float32)
+    expected_foreground = np.full_like(image, 0.5)
+    calls = 0
+
+    def fake_estimate_opaque_foreground(
+        foreground,
+        image_arg,
+        regularization,
+        n_small,
+        n_big,
+        small,
+    ):
+        nonlocal calls
+        calls += 1
+        assert image_arg is image
+        assert regularization == np.float32(5e-3)
+        assert n_small == 10
+        assert n_big == 2
+        assert small == 32
+        foreground[...] = expected_foreground
+
+    def fail_estimate(*args, **kwargs):
+        raise AssertionError("opaque CPU path should not run full estimator")
+
+    monkeypatch.setattr(cpu_backend, "_estimate_opaque_foreground", fake_estimate_opaque_foreground)
+    monkeypatch.setattr(cpu_backend, "estimate_multilevel_foreground_background", fail_estimate)
+
+    foreground, background = estimate_foreground(
+        image,
+        alpha,
+        backend="cpu",
+        return_background=True,
+    )
+
+    assert calls == 1
+    np.testing.assert_array_equal(foreground, expected_foreground)
+    np.testing.assert_array_equal(background, np.zeros_like(image))
 
 
 class TestResizeNearest:

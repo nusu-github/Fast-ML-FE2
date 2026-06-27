@@ -15,6 +15,24 @@ inline void bind_cpu_impl(nb::module_ &m) {
       nb::arg("n_small_iterations"),
       nb::arg("n_big_iterations"),
       nb::arg("small_size"));
+  m.def(
+      "_estimate_opaque_foreground",
+      &estimate_opaque_foreground,
+      nb::arg("foreground_out"),
+      nb::arg("input_image"),
+      nb::arg("regularization"),
+      nb::arg("n_small_iterations"),
+      nb::arg("n_big_iterations"),
+      nb::arg("small_size"));
+  m.def(
+      "_estimate_transparent_background",
+      &estimate_transparent_background,
+      nb::arg("background_out"),
+      nb::arg("input_image"),
+      nb::arg("regularization"),
+      nb::arg("n_small_iterations"),
+      nb::arg("n_big_iterations"),
+      nb::arg("small_size"));
   m.def("_resize_nearest_rgb", &resize_nearest_rgb, nb::arg("dst"), nb::arg("src"));
   m.def("_resize_nearest_scalar", &resize_nearest_scalar, nb::arg("dst"), nb::arg("src"));
   m.def("_build_resize_index_map", &build_resize_index_map, nb::arg("src_size"), nb::arg("dst_size"));

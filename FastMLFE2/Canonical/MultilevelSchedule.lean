@@ -103,6 +103,14 @@ def nearestNeighborResize {α : Type*} {hSrc wSrc hDst wDst : Nat} [Fact (0 < hS
   funext p
   simp [nearestNeighborResize, nearestNeighborPixel, nearestNeighborCoord_self]
 
+@[simp] theorem nearestNeighborResize_const {α : Type*} {hSrc wSrc hDst wDst : Nat}
+    [Fact (0 < hSrc)] [Fact (0 < wSrc)] (value : α) :
+    nearestNeighborResize (hSrc := hSrc) (wSrc := wSrc) (hDst := hDst) (wDst := wDst)
+      (fun _ : Pixel hSrc wSrc => value) =
+      (fun _ : Pixel hDst wDst => value) := by
+  funext p
+  rfl
+
 /-- A fused nearest-neighbor update that reads the coarse state through the coarse-to-fine
 lookup at the point of use instead of materializing a resized fine state first. -/
 noncomputable def fusedNearestNeighborUpdateAt {hSrc wSrc hDst wDst : Nat}

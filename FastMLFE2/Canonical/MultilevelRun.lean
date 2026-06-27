@@ -74,6 +74,13 @@ noncomputable def multilevelRun
     resizeSomeGridState target ⟨target, state⟩ = state := by
   simp [resizeSomeGridState]
 
+@[simp] theorem resizeSomeGridState_const
+    (source target : RealLevelSpec)
+    (value : LocalUnknown) :
+    resizeSomeGridState target ⟨source, fun _ => value⟩ = fun _ => value := by
+  funext p
+  simp [resizeSomeGridState, nearestNeighborResize]
+
 @[simp] theorem multilevelStep_sameSize_eq
     (family : GridBuilderFamily)
     (target : RealLevelSpec)
@@ -83,6 +90,15 @@ noncomputable def multilevelRun
         Nat.iterate ((family.builder target.height target.width).jacobiStep)
           target.iterations state⟩ := by
   simp [multilevelStep]
+
+theorem multilevelStep_zero_iterations_const
+    (family : GridBuilderFamily)
+    (source target : RealLevelSpec)
+    (value : LocalUnknown)
+    (hiterations : target.iterations = 0) :
+    multilevelStep family target ⟨source, fun _ => value⟩ =
+      ⟨target, fun _ => value⟩ := by
+  simp [multilevelStep, hiterations]
 
 @[simp] theorem multilevelRun_singleton
     (family : GridBuilderFamily)

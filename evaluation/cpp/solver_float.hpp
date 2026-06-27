@@ -829,6 +829,362 @@ inline void estimate_multilevel_foreground_background(
   }
 }
 
+template <bool InteriorOnly>
+inline void update_opaque_foreground_half_step_region_buffer(
+    float *foreground,
+    const float *image,
+    float regularization,
+    int h,
+    int w,
+    int color
+) {
+  if (h <= 0 || w <= 0) {
+    return;
+  }
+
+  const SweepColor sweep_color = static_cast<SweepColor>(color);
+  const float inv_wp1 = 1.0f / (4.0f * regularization + 1.0f);
+
+  auto process_pixel = [&](int y, int x) {
+    const std::size_t idx = scalar_index(static_cast<std::size_t>(y), static_cast<std::size_t>(x), static_cast<std::size_t>(w));
+    const int x_left = InteriorOnly ? x - 1 : (x == 0 ? 0 : x - 1);
+    const int x_right = InteriorOnly ? x + 1 : (x + 1 >= w ? w - 1 : x + 1);
+    const int y_up = InteriorOnly ? y - 1 : (y == 0 ? 0 : y - 1);
+    const int y_down = InteriorOnly ? y + 1 : (y + 1 >= h ? h - 1 : y + 1);
+    const std::size_t idx_left = scalar_index(static_cast<std::size_t>(y), static_cast<std::size_t>(x_left), static_cast<std::size_t>(w));
+    const std::size_t idx_right = scalar_index(static_cast<std::size_t>(y), static_cast<std::size_t>(x_right), static_cast<std::size_t>(w));
+    const std::size_t idx_up = scalar_index(static_cast<std::size_t>(y_up), static_cast<std::size_t>(x), static_cast<std::size_t>(w));
+    const std::size_t idx_down = scalar_index(static_cast<std::size_t>(y_down), static_cast<std::size_t>(x), static_cast<std::size_t>(w));
+    const std::size_t base = rgb_pixel_base(idx);
+
+    apply_rgb([&]<std::size_t C>(std::integral_constant<std::size_t, C>) {
+      const float mu = 0.25f * (
+          foreground[rgb_pixel_base(idx_left) + C] +
+          foreground[rgb_pixel_base(idx_right) + C] +
+          foreground[rgb_pixel_base(idx_up) + C] +
+          foreground[rgb_pixel_base(idx_down) + C]);
+      const float residual = image[base + C] - mu;
+      foreground[base + C] = clamp01(fmadd(inv_wp1, residual, mu));
+    });
+  };
+
+  if constexpr (InteriorOnly) {
+    if (h <= 2 || w <= 2) {
+      return;
+    }
+    for (int y = 1; y < h - 1; ++y) {
+      const int x_start = interior_x_start(y, sweep_color);
+      for (int x = x_start; x < w - 1; x += 2) {
+        process_pixel(y, x);
+      }
+    }
+  } else {
+    for (int y = 0; y < h; ++y) {
+      if (y != 0 && y + 1 < h) {
+        continue;
+      }
+      const int x_start = parity_of(y, sweep_color);
+      for (int x = x_start; x < w; x += 2) {
+        process_pixel(y, x);
+      }
+    }
+
+    for (int y = 1; y < h - 1; ++y) {
+      if (parity_of(y, sweep_color) == 0) {
+        process_pixel(y, 0);
+      }
+      if (w > 1 && parity_of(y + w - 1, sweep_color) == 0) {
+        process_pixel(y, w - 1);
+      }
+    }
+  }
+}
+
+inline void update_opaque_foreground_half_step_buffer(
+    float *foreground,
+    const float *image,
+    float regularization,
+    int h,
+    int w,
+    int color
+) {
+  update_opaque_foreground_half_step_region_buffer<true>(
+      foreground,
+      image,
+      regularization,
+      h,
+      w,
+      color);
+  update_opaque_foreground_half_step_region_buffer<false>(
+      foreground,
+      image,
+      regularization,
+      h,
+      w,
+      color);
+}
+
+template <bool InteriorOnly>
+inline void update_transparent_background_half_step_region_buffer(
+    float *background,
+    const float *image,
+    float regularization,
+    int h,
+    int w,
+    int color
+) {
+  if (h <= 0 || w <= 0) {
+    return;
+  }
+
+  const SweepColor sweep_color = static_cast<SweepColor>(color);
+  const float inv_wp1 = 1.0f / (4.0f * regularization + 1.0f);
+
+  auto process_pixel = [&](int y, int x) {
+    const std::size_t idx = scalar_index(static_cast<std::size_t>(y), static_cast<std::size_t>(x), static_cast<std::size_t>(w));
+    const int x_left = InteriorOnly ? x - 1 : (x == 0 ? 0 : x - 1);
+    const int x_right = InteriorOnly ? x + 1 : (x + 1 >= w ? w - 1 : x + 1);
+    const int y_up = InteriorOnly ? y - 1 : (y == 0 ? 0 : y - 1);
+    const int y_down = InteriorOnly ? y + 1 : (y + 1 >= h ? h - 1 : y + 1);
+    const std::size_t idx_left = scalar_index(static_cast<std::size_t>(y), static_cast<std::size_t>(x_left), static_cast<std::size_t>(w));
+    const std::size_t idx_right = scalar_index(static_cast<std::size_t>(y), static_cast<std::size_t>(x_right), static_cast<std::size_t>(w));
+    const std::size_t idx_up = scalar_index(static_cast<std::size_t>(y_up), static_cast<std::size_t>(x), static_cast<std::size_t>(w));
+    const std::size_t idx_down = scalar_index(static_cast<std::size_t>(y_down), static_cast<std::size_t>(x), static_cast<std::size_t>(w));
+    const std::size_t base = rgb_pixel_base(idx);
+
+    apply_rgb([&]<std::size_t C>(std::integral_constant<std::size_t, C>) {
+      const float mu = 0.25f * (
+          background[rgb_pixel_base(idx_left) + C] +
+          background[rgb_pixel_base(idx_right) + C] +
+          background[rgb_pixel_base(idx_up) + C] +
+          background[rgb_pixel_base(idx_down) + C]);
+      const float residual = image[base + C] - mu;
+      background[base + C] = clamp01(fmadd(inv_wp1, residual, mu));
+    });
+  };
+
+  if constexpr (InteriorOnly) {
+    if (h <= 2 || w <= 2) {
+      return;
+    }
+    for (int y = 1; y < h - 1; ++y) {
+      const int x_start = interior_x_start(y, sweep_color);
+      for (int x = x_start; x < w - 1; x += 2) {
+        process_pixel(y, x);
+      }
+    }
+  } else {
+    for (int y = 0; y < h; ++y) {
+      if (y != 0 && y + 1 < h) {
+        continue;
+      }
+      const int x_start = parity_of(y, sweep_color);
+      for (int x = x_start; x < w; x += 2) {
+        process_pixel(y, x);
+      }
+    }
+
+    for (int y = 1; y < h - 1; ++y) {
+      if (parity_of(y, sweep_color) == 0) {
+        process_pixel(y, 0);
+      }
+      if (w > 1 && parity_of(y + w - 1, sweep_color) == 0) {
+        process_pixel(y, w - 1);
+      }
+    }
+  }
+}
+
+inline void update_transparent_background_half_step_buffer(
+    float *background,
+    const float *image,
+    float regularization,
+    int h,
+    int w,
+    int color
+) {
+  update_transparent_background_half_step_region_buffer<true>(
+      background,
+      image,
+      regularization,
+      h,
+      w,
+      color);
+  update_transparent_background_half_step_region_buffer<false>(
+      background,
+      image,
+      regularization,
+      h,
+      w,
+      color);
+}
+
+inline void estimate_opaque_foreground(
+    MutableImage foreground_out,
+    Image input_image,
+    float regularization,
+    int n_small_iterations,
+    int n_big_iterations,
+    int small_size
+) {
+  const int h0 = static_cast<int>(input_image.shape(0));
+  const int w0 = static_cast<int>(input_image.shape(1));
+  if (static_cast<int>(foreground_out.shape(0)) != h0 ||
+      static_cast<int>(foreground_out.shape(1)) != w0 ||
+      static_cast<int>(foreground_out.shape(2)) != kChannels) {
+    throw std::runtime_error("estimate_opaque_foreground: output shape must match the input image");
+  }
+  if (h0 <= 0 || w0 <= 0) {
+    throw std::runtime_error("estimate_opaque_foreground: input image must be non-empty");
+  }
+
+  const float *input_image_ptr = input_image.data();
+
+  nb::gil_scoped_release release;
+
+  const std::size_t max_pixels = static_cast<std::size_t>(h0) * static_cast<std::size_t>(w0);
+  FloatWorkspace &workspace = thread_workspace();
+  workspace.ensure_pixel_capacity(max_pixels);
+
+  double mean[kChannels] {};
+  for (int y = 0; y < h0; ++y) {
+    for (int x = 0; x < w0; ++x) {
+      const float *px = input_image_ptr + rgb_index(static_cast<std::size_t>(y), static_cast<std::size_t>(x), static_cast<std::size_t>(w0));
+      apply_rgb([&]<std::size_t C>(std::integral_constant<std::size_t, C>) {
+        mean[C] += px[C];
+      });
+    }
+  }
+  const double inv_count = 1.0 / static_cast<double>(max_pixels);
+  apply_rgb([&]<std::size_t C>(std::integral_constant<std::size_t, C>) {
+    workspace.state.previous_foreground[C] = static_cast<float>(mean[C] * inv_count);
+  });
+
+  int prev_h = 1;
+  int prev_w = 1;
+  const auto level_shapes = build_multilevel_shapes_flat(h0, w0, small_size, n_small_iterations, n_big_iterations);
+  const int n_levels = static_cast<int>(level_shapes.size() / 3) - 1;
+
+  for (int i_level = 0; i_level <= n_levels; ++i_level) {
+    const std::size_t shape_base = static_cast<std::size_t>(i_level) * 3;
+    const int h = level_shapes[shape_base + 0];
+    const int w = level_shapes[shape_base + 1];
+    const int n_iter = level_shapes[shape_base + 2];
+
+    resize_nearest_rgb_buffer(workspace.input.image.data(), input_image_ptr, h0, w0, h, w);
+
+    const bool final_level = i_level == n_levels;
+    float *current_foreground = final_level ? foreground_out.data() : workspace.state.current_foreground.data();
+    resize_nearest_rgb_buffer(current_foreground, workspace.state.previous_foreground.data(), prev_h, prev_w, h, w);
+
+    for (int i_iter = 0; i_iter < n_iter; ++i_iter) {
+      update_opaque_foreground_half_step_buffer(
+          current_foreground,
+          workspace.input.image.data(),
+          regularization,
+          h,
+          w,
+          static_cast<int>(SweepColor::red));
+      update_opaque_foreground_half_step_buffer(
+          current_foreground,
+          workspace.input.image.data(),
+          regularization,
+          h,
+          w,
+          static_cast<int>(SweepColor::black));
+    }
+
+    if (!final_level) {
+      std::swap(workspace.state.previous_foreground, workspace.state.current_foreground);
+      prev_h = h;
+      prev_w = w;
+    }
+  }
+}
+
+inline void estimate_transparent_background(
+    MutableImage background_out,
+    Image input_image,
+    float regularization,
+    int n_small_iterations,
+    int n_big_iterations,
+    int small_size
+) {
+  const int h0 = static_cast<int>(input_image.shape(0));
+  const int w0 = static_cast<int>(input_image.shape(1));
+  if (static_cast<int>(background_out.shape(0)) != h0 ||
+      static_cast<int>(background_out.shape(1)) != w0 ||
+      static_cast<int>(background_out.shape(2)) != kChannels) {
+    throw std::runtime_error("estimate_transparent_background: output shape must match the input image");
+  }
+  if (h0 <= 0 || w0 <= 0) {
+    throw std::runtime_error("estimate_transparent_background: input image must be non-empty");
+  }
+
+  const float *input_image_ptr = input_image.data();
+
+  nb::gil_scoped_release release;
+
+  const std::size_t max_pixels = static_cast<std::size_t>(h0) * static_cast<std::size_t>(w0);
+  FloatWorkspace &workspace = thread_workspace();
+  workspace.ensure_pixel_capacity(max_pixels);
+
+  double mean[kChannels] {};
+  for (int y = 0; y < h0; ++y) {
+    for (int x = 0; x < w0; ++x) {
+      const float *px = input_image_ptr + rgb_index(static_cast<std::size_t>(y), static_cast<std::size_t>(x), static_cast<std::size_t>(w0));
+      apply_rgb([&]<std::size_t C>(std::integral_constant<std::size_t, C>) {
+        mean[C] += px[C];
+      });
+    }
+  }
+  const double inv_count = 1.0 / static_cast<double>(max_pixels);
+  apply_rgb([&]<std::size_t C>(std::integral_constant<std::size_t, C>) {
+    workspace.state.previous_background[C] = static_cast<float>(mean[C] * inv_count);
+  });
+
+  int prev_h = 1;
+  int prev_w = 1;
+  const auto level_shapes = build_multilevel_shapes_flat(h0, w0, small_size, n_small_iterations, n_big_iterations);
+  const int n_levels = static_cast<int>(level_shapes.size() / 3) - 1;
+
+  for (int i_level = 0; i_level <= n_levels; ++i_level) {
+    const std::size_t shape_base = static_cast<std::size_t>(i_level) * 3;
+    const int h = level_shapes[shape_base + 0];
+    const int w = level_shapes[shape_base + 1];
+    const int n_iter = level_shapes[shape_base + 2];
+
+    resize_nearest_rgb_buffer(workspace.input.image.data(), input_image_ptr, h0, w0, h, w);
+
+    const bool final_level = i_level == n_levels;
+    float *current_background = final_level ? background_out.data() : workspace.state.current_background.data();
+    resize_nearest_rgb_buffer(current_background, workspace.state.previous_background.data(), prev_h, prev_w, h, w);
+
+    for (int i_iter = 0; i_iter < n_iter; ++i_iter) {
+      update_transparent_background_half_step_buffer(
+          current_background,
+          workspace.input.image.data(),
+          regularization,
+          h,
+          w,
+          static_cast<int>(SweepColor::red));
+      update_transparent_background_half_step_buffer(
+          current_background,
+          workspace.input.image.data(),
+          regularization,
+          h,
+          w,
+          static_cast<int>(SweepColor::black));
+    }
+
+    if (!final_level) {
+      std::swap(workspace.state.previous_background, workspace.state.current_background);
+      prev_h = h;
+      prev_w = w;
+    }
+  }
+}
+
 inline void update_red_black_half_step(
     MutableImage foreground,
     MutableImage background,
