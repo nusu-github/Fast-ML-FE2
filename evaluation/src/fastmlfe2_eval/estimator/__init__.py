@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from fastmlfe2_eval.estimator._types import EstimatorParams
+from fastmlfe2_eval.estimator._types import EstimatorParams, validate_f32_params
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -12,11 +12,13 @@ if TYPE_CHECKING:
 
 def _detect_backend() -> str:
     try:
-        import cupy  # noqa: F401
+        import cupy as cp
 
-        return "gpu"
-    except ImportError:
-        return "cpu"
+        if cp.cuda.runtime.getDeviceCount() > 0:
+            return "gpu"
+    except Exception:
+        pass
+    return "cpu"
 
 
 def estimate_foreground(
@@ -32,9 +34,9 @@ def estimate_foreground(
     return_background: bool = False,
 ) -> (
     NDArray[np.float32]
-    | NDArray[np.uint8]
+    | NDArray[np.float64]
     | tuple[NDArray[np.float32], NDArray[np.float32]]
-    | tuple[NDArray[np.uint8], NDArray[np.uint8]]
+    | tuple[NDArray[np.float64], NDArray[np.float64]]
 ):
     if image.ndim != 3 or image.shape[2] != 3:
         msg = f"image must be h×w×3, got shape {image.shape}"
@@ -44,6 +46,9 @@ def estimate_foreground(
         raise ValueError(msg)
     if image.shape[:2] != alpha.shape:
         msg = f"shape mismatch: image {image.shape[:2]} vs alpha {alpha.shape}"
+        raise ValueError(msg)
+    if image.shape[0] == 0 or image.shape[1] == 0:
+        msg = f"image and alpha must be non-empty, got shape {alpha.shape}"
         raise ValueError(msg)
 
     params = EstimatorParams(
@@ -74,9 +79,23 @@ def estimate_foreground(
             raise ValueError(msg)
 
         foreground, background = estimate_multilevel_foreground_background(image, alpha, params)
+    elif backend == "cpu_f64":
+        from fastmlfe2_eval.estimator._cpu import estimate_multilevel_foreground_background
+
+        with np.errstate(over="ignore"):
+            image_f64 = np.ascontiguousarray(image, dtype=np.float64)
+            alpha_f64 = np.ascontiguousarray(alpha, dtype=np.float64)
+        foreground, background = estimate_multilevel_foreground_background(
+            image_f64, alpha_f64, params
+        )
     elif backend == "gpu":
-        image_f32 = np.ascontiguousarray(image, dtype=np.float32)
-        alpha_f32 = np.ascontiguousarray(alpha, dtype=np.float32)
+        validate_f32_params(params)
+        with np.errstate(over="ignore"):
+            image_f32 = np.ascontiguousarray(image, dtype=np.float32)
+            alpha_f32 = np.ascontiguousarray(alpha, dtype=np.float32)
+        if not (np.all(np.isfinite(image_f32)) and np.all(np.isfinite(alpha_f32))):
+            msg = "image and alpha must contain only finite values"
+            raise ValueError(msg)
         try:
             from fastmlfe2_eval.estimator._gpu import estimate_fb_ml
         except ImportError:
@@ -85,7 +104,7 @@ def estimate_foreground(
 
         foreground, background = estimate_fb_ml(image_f32, alpha_f32, params)
     else:
-        msg = f"unknown backend: {backend!r}, expected 'auto', 'cpu', or 'gpu'"
+        msg = f"unknown backend: {backend!r}, expected 'auto', 'cpu', 'cpu_f64', or 'gpu'"
         raise ValueError(msg)
 
     if return_background:

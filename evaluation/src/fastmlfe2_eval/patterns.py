@@ -1,4 +1,4 @@
-"""Lean-backed synthetic pattern families for evaluation and benchmarking."""
+"""Synthetic pattern families for evaluation and benchmarking."""
 
 from __future__ import annotations
 
@@ -201,7 +201,7 @@ def make_checkerboard_case(
 
 
 def list_pattern_families() -> tuple[str, ...]:
-    """Return the public Lean-backed pattern family names."""
+    """Return the public pattern family names."""
     return (
         "saturating_slab",
         "centered_vertical_step",
@@ -211,7 +211,7 @@ def list_pattern_families() -> tuple[str, ...]:
 
 
 def make_pattern_case(name: str, h: int, w: int, **kwargs) -> PatternCase:
-    """Dispatch to a named Lean-backed pattern family."""
+    """Dispatch to a named pattern family."""
     match name:
         case "saturating_slab":
             return make_saturating_slab_case(h, w, **kwargs)

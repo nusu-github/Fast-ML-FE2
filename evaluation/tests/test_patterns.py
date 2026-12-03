@@ -42,7 +42,7 @@ def test_pattern_factories_return_full_cases(name: str, factory):
     assert case.mask.dtype == np.bool_
 
 
-def test_pattern_registry_lists_all_lean_backed_families():
+def test_pattern_registry_lists_all_families():
     assert list_pattern_families() == (
         "saturating_slab",
         "centered_vertical_step",

@@ -18,42 +18,48 @@ def test_explicit_sizes_replace_defaults():
     args = benchmark_backends.build_parser().parse_args(
         ["--size", "64x32", "--size", "128x96", "--repeats", "1", "--idle-seconds", "0"]
     )
-
     assert args.size == [(64, 32), (128, 96)]
 
 
 def test_default_sizes_used_when_omitted():
     args = benchmark_backends.build_parser().parse_args(["--repeats", "1", "--idle-seconds", "0"])
-
     assert args.size == benchmark_backends.DEFAULT_SIZES
 
 
 def test_default_pattern_used_when_omitted():
     args = benchmark_backends.build_parser().parse_args(["--repeats", "1", "--idle-seconds", "0"])
-
     assert args.pattern == "centered_vertical_step"
 
 
-def test_explicit_pattern_is_parsed():
+def test_explicit_pattern_and_fp_stress_parsed():
     args = benchmark_backends.build_parser().parse_args(
-        ["--pattern", "checkerboard", "--repeats", "1", "--idle-seconds", "0"]
+        [
+            "--pattern",
+            "checkerboard",
+            "--regularization",
+            "1e-5",
+            "--gradient-weight",
+            "1.0",
+            "--fp-stress",
+            "--repeats",
+            "1",
+            "--idle-seconds",
+            "0",
+        ]
     )
-
     assert args.pattern == "checkerboard"
+    assert args.regularization == 1e-5
+    assert args.gradient_weight == 1.0
+    assert args.fp_stress is True
 
 
 def test_compare_backend_metrics_zero_for_identical_foreground():
     foreground = np.zeros((8, 8, 3), dtype=np.float32)
     weights = np.ones((8, 8), dtype=np.float32)
     mask = np.ones((8, 8), dtype=bool)
-
     metrics = benchmark_backends.compare_backend_metrics(
-        (foreground, foreground),
-        (foreground, foreground),
-        weights,
-        mask,
+        (foreground, foreground), (foreground, foreground), weights, mask
     )
-
     assert metrics == {"sad": 0.0, "mse": 0.0, "grad": 0.0}
 
 
@@ -62,40 +68,31 @@ def test_compare_backend_metrics_positive_for_changed_foreground():
     candidate = np.full((8, 8, 3), 0.25, dtype=np.float32)
     weights = np.ones((8, 8), dtype=np.float32)
     mask = np.ones((8, 8), dtype=bool)
-
     metrics = benchmark_backends.compare_backend_metrics(
-        (reference, reference),
-        (candidate, candidate),
-        weights,
-        mask,
+        (reference, reference), (candidate, candidate), weights, mask
     )
-
     assert metrics["sad"] > 0.0
     assert metrics["mse"] > 0.0
     assert metrics["grad"] == pytest.approx(0.0, abs=1e-24)
 
 
-def test_build_benchmark_targets_includes_pymatting_backends():
+def test_build_benchmark_targets_includes_cpu_f64_and_pymatting():
     targets = benchmark_backends.build_benchmark_targets()
-
     assert "cpu" in targets
-    assert "cpu_u8" not in targets
-    assert "cpu_fx_u8" not in targets
+    assert "cpu_f64" in targets
     assert "pymatting_ml" in targets
     assert "pymatting_cf" not in targets
 
 
 def test_build_benchmark_targets_includes_pymatting_cf_when_requested():
     targets = benchmark_backends.build_benchmark_targets(include_cf=True)
-
     assert "pymatting_cf" in targets
 
 
-def test_build_benchmark_targets_skips_pymatting_ml_cupy_without_cupy(monkeypatch):
+def test_build_benchmark_targets_skips_gpu_without_cupy(monkeypatch):
     monkeypatch.setattr(benchmark_backends, "HAS_CUPY", False)
-
     targets = benchmark_backends.build_benchmark_targets()
-
+    assert "gpu" not in targets
     assert "pymatting_ml_cupy" not in targets
 
 
@@ -103,22 +100,4 @@ def test_include_cf_flag_is_parsed():
     args = benchmark_backends.build_parser().parse_args(
         ["--include-cf", "--repeats", "1", "--idle-seconds", "0"]
     )
-
     assert args.include_cf is True
-
-
-def test_include_hypothesis_variants_flag_is_parsed():
-    args = benchmark_backends.build_parser().parse_args(
-        ["--include-hypothesis-variants", "--repeats", "1", "--idle-seconds", "0"]
-    )
-
-    assert args.include_hypothesis_variants is True
-
-
-def test_hypothesis_targets_are_cpu_only():
-    targets = benchmark_backends.build_benchmark_targets(include_hypothesis_variants=True)
-
-    assert "cpu_norm_weights" in targets
-    assert "cpu_symmetric_edges" in targets
-    assert "cpu_fused_resize_rb" in targets
-    assert "gpu_active_rb" not in targets

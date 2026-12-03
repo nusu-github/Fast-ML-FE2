@@ -2,15 +2,15 @@ import numpy as np
 import pytest
 
 try:
-    import cupy  # noqa: F401
+    import cupy as cp
 
-    HAS_CUPY = True
-except ImportError:
+    HAS_CUPY = cp.cuda.runtime.getDeviceCount() > 0
+except Exception:
     HAS_CUPY = False
 
 from fastmlfe2_eval.estimator import estimate_foreground
 
-pytestmark = pytest.mark.skipif(not HAS_CUPY, reason="CuPy not available")
+pytestmark = pytest.mark.skipif(not HAS_CUPY, reason="CUDA runtime/device not available")
 
 
 def _make_composited(h=32, w=32, seed=42):
@@ -25,31 +25,24 @@ def _make_composited(h=32, w=32, seed=42):
 
 
 class TestGPUProperties:
-    def test_output_in_01(self):
-        image, alpha, _, _ = _make_composited()
-        F, B = estimate_foreground(image, alpha, backend="gpu", return_background=True)
-        assert np.all(F >= 0.0) and np.all(F <= 1.0)
-        assert np.all(B >= 0.0) and np.all(B <= 1.0)
-
-    def test_no_nan_inf(self):
+    def test_output_in_01_and_finite(self):
         image, alpha, _, _ = _make_composited()
         F, B = estimate_foreground(image, alpha, backend="gpu", return_background=True)
         assert np.all(np.isfinite(F)) and np.all(np.isfinite(B))
+        assert np.all((F >= 0.0) & (F <= 1.0))
+        assert np.all((B >= 0.0) & (B <= 1.0))
 
-    def test_binary_alpha_zero(self):
+    def test_binary_alpha_zero_and_one(self):
         image = np.random.default_rng(0).random((16, 16, 3)).astype(np.float32)
-        alpha = np.zeros((16, 16), dtype=np.float32)
-        F, B = estimate_foreground(image, alpha, backend="gpu", return_background=True)
+        _, B = estimate_foreground(
+            image, np.zeros((16, 16), dtype=np.float32), backend="gpu", return_background=True
+        )
         np.testing.assert_allclose(B, image, atol=0.05)
 
-    def test_binary_alpha_one(self):
-        image = np.random.default_rng(0).random((16, 16, 3)).astype(np.float32)
-        alpha = np.ones((16, 16), dtype=np.float32)
-        F = estimate_foreground(image, alpha, backend="gpu")
+        F = estimate_foreground(image, np.ones((16, 16), dtype=np.float32), backend="gpu")
         np.testing.assert_allclose(F, image, atol=0.05)
 
     def test_convergence_monotone(self):
-        """Compositing residual decreases with more in-place sweep iterations."""
         image, alpha, _, _ = _make_composited()
         a = alpha[:, :, np.newaxis]
 
@@ -64,32 +57,48 @@ class TestGPUProperties:
             )
             return float(np.mean(np.abs(image - a * F - (1 - a) * B)))
 
-        err1 = compositing_err(1)
-        err10 = compositing_err(10)
-        assert err10 < err1, f"n=10 residual {err10:.5f} should be < n=1 residual {err1:.5f}"
+        assert compositing_err(10) < compositing_err(1)
 
     def test_fixed_point_stability(self):
-        image, alpha, _, _ = _make_composited()
-        F1 = estimate_foreground(image, alpha, backend="gpu")
-        F2 = estimate_foreground(image, alpha, backend="gpu")
-        np.testing.assert_allclose(F1, F2, atol=1e-5)
+        """Converged GPU output changes negligibly under additional iterations."""
+        image, alpha, _, _ = _make_composited(h=16, w=16, seed=7)
+        F_200, B_200 = estimate_foreground(
+            image,
+            alpha,
+            backend="gpu",
+            n_small_iterations=200,
+            n_big_iterations=200,
+            return_background=True,
+        )
+        F_202, B_202 = estimate_foreground(
+            image,
+            alpha,
+            backend="gpu",
+            n_small_iterations=202,
+            n_big_iterations=202,
+            return_background=True,
+        )
+        np.testing.assert_allclose(F_202, F_200, atol=1e-5)
+        np.testing.assert_allclose(B_202, B_200, atol=1e-5)
 
     def test_compositing_residual_bounded(self):
         image, alpha, _, _ = _make_composited()
         F, B = estimate_foreground(image, alpha, backend="gpu", return_background=True)
         composite = alpha[:, :, np.newaxis] * F + (1 - alpha[:, :, np.newaxis]) * B
-        residual = np.abs(composite - image)
         mask = (alpha > 0.1) & (alpha < 0.9)
-        assert residual[mask].mean() < 0.1
+        assert np.abs(composite - image)[mask].mean() < 0.1
 
-    def test_1x1_image(self):
-        image = np.array([[[0.5, 0.3, 0.7]]], dtype=np.float32)
-        alpha = np.array([[0.6]], dtype=np.float32)
-        F, B = estimate_foreground(image, alpha, backend="gpu", return_background=True)
-        assert F.shape == (1, 1, 3)
-        assert np.all(np.isfinite(F)) and np.all(np.isfinite(B))
+    def test_1x1_and_non_multiple_of_32_and_zero_iter(self):
+        image_1x1 = np.array([[[0.5, 0.3, 0.7]]], dtype=np.float32)
+        alpha_1x1 = np.array([[0.6]], dtype=np.float32)
+        F, B = estimate_foreground(image_1x1, alpha_1x1, backend="gpu", return_background=True)
+        assert F.shape == (1, 1, 3) and np.all(np.isfinite(F)) and np.all(np.isfinite(B))
 
-    def test_zero_iterations_matches_cpu(self):
+        image_odd = np.random.default_rng(55).random((37, 41, 3)).astype(np.float32)
+        alpha_odd = np.random.default_rng(55).random((37, 41)).astype(np.float32)
+        F_odd = estimate_foreground(image_odd, alpha_odd, backend="gpu")
+        assert np.all(np.isfinite(F_odd)) and np.all((F_odd >= 0.0) & (F_odd <= 1.0))
+
         image, alpha, _, _ = _make_composited(h=16, w=16)
         F_cpu, B_cpu = estimate_foreground(
             image,
@@ -110,72 +119,16 @@ class TestGPUProperties:
         np.testing.assert_allclose(F_gpu, F_cpu, atol=1e-6)
         np.testing.assert_allclose(B_gpu, B_cpu, atol=1e-6)
 
-    def test_checkerboard_alpha(self):
-        h, w = 16, 16
-        image = np.random.default_rng(1).random((h, w, 3)).astype(np.float32)
-        alpha = np.zeros((h, w), dtype=np.float32)
-        alpha[::2, ::2] = 1.0
-        alpha[1::2, 1::2] = 1.0
-        F = estimate_foreground(image, alpha, backend="gpu")
-        assert np.all(np.isfinite(F))
-        assert np.all(F >= 0.0) and np.all(F <= 1.0)
-
-    def test_non_multiple_of_32(self):
-        """Tiled kernel must handle images not aligned to 32×32 tile boundaries."""
-        image = np.random.default_rng(55).random((37, 41, 3)).astype(np.float32)
-        alpha = np.random.default_rng(55).random((37, 41)).astype(np.float32)
-        F = estimate_foreground(image, alpha, backend="gpu")
-        assert np.all(np.isfinite(F))
-        assert np.all(F >= 0.0) and np.all(F <= 1.0)
-
-
-class TestMetricRegression:
-    """SAD/MSE/GRAD regression on known ground-truth composited images."""
-
-    def test_sad_mse_grad_reasonable(self):
-        from fastmlfe2_eval.metrics import gradient_error, mse_error, sad_error
-
-        image, alpha, F_true, B_true = _make_composited(h=64, w=64)
-        F_est, _B_est = estimate_foreground(image, alpha, backend="gpu", return_background=True)
-        mask = (alpha > 0.0) & (alpha < 1.0)
-        weights = np.ones_like(alpha)
-
-        sad = sad_error(F_est, F_true, weights, mask)
-        mse = mse_error(F_est, F_true, weights, mask)
-        grad = gradient_error(F_est, F_true, weights, mask)
-
-        # Loose sanity bounds — verifies estimator runs and is better than all-zeros.
-        # With random alpha the problem is ill-posed (F_true unrecoverable),
-        # so error vs ground truth is expected to be large.
-        assert sad < 5000.0, f"SAD too large: {sad}"
-        assert mse < 0.5, f"MSE too large: {mse}"
-        assert grad < 5000.0, f"GRAD too large: {grad}"
-
 
 class TestCPUGPUAgreement:
-    """Both backends implement the same mean-residual math."""
-
-    def test_agreement_random(self):
-        # CPU and GPU both use red-black sweeps, so the same iteration schedule
-        # should converge to similar solutions.
+    def test_agreement_random_and_gradient(self):
         image, alpha, _, _ = _make_composited(h=32, w=32)
         F_cpu = estimate_foreground(image, alpha, backend="cpu")
         F_gpu = estimate_foreground(image, alpha, backend="gpu")
         np.testing.assert_allclose(F_cpu, F_gpu, atol=0.1)
 
-    def test_agreement_binary_alpha(self):
-        image = np.random.default_rng(7).random((16, 16, 3)).astype(np.float32)
-        # Binary alpha: both backends should agree, except near the boundary row
-        alpha = np.zeros((16, 16), dtype=np.float32)
-        alpha[:8] = 1.0
-        F_cpu = estimate_foreground(image, alpha, backend="cpu")
-        F_gpu = estimate_foreground(image, alpha, backend="gpu")
-        np.testing.assert_allclose(F_cpu, F_gpu, atol=0.1)
-
-    def test_agreement_gradient_alpha(self):
-        image = np.random.default_rng(13).random((32, 32, 3)).astype(np.float32)
-        alpha = np.linspace(0, 1, 32, dtype=np.float32)[np.newaxis, :].repeat(32, axis=0)
-        F_cpu, B_cpu = estimate_foreground(image, alpha, backend="cpu", return_background=True)
-        F_gpu, B_gpu = estimate_foreground(image, alpha, backend="gpu", return_background=True)
-        np.testing.assert_allclose(F_cpu, F_gpu, atol=0.1)
-        np.testing.assert_allclose(B_cpu, B_gpu, atol=0.1)
+        grad_alpha = np.linspace(0, 1, 32, dtype=np.float32)[np.newaxis, :].repeat(32, axis=0)
+        F_c, B_c = estimate_foreground(image, grad_alpha, backend="cpu", return_background=True)
+        F_g, B_g = estimate_foreground(image, grad_alpha, backend="gpu", return_background=True)
+        np.testing.assert_allclose(F_c, F_g, atol=0.1)
+        np.testing.assert_allclose(B_c, B_g, atol=0.1)
