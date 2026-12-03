@@ -1,104 +1,18 @@
-import FastMLFE2.Core.LocalEquation
-import FastMLFE2.Core.LocalSemantics
-import FastMLFE2.Core.ClosedForm
-import FastMLFE2.Core.AnchoredLocalEquation
-import FastMLFE2.Core.AnchoredClosedForm
-import FastMLFE2.Core.JacobiIteration
-import FastMLFE2.Compositing.OneChannel
-import FastMLFE2.Level.Jacobi
-import FastMLFE2.Level.Locality
-import FastMLFE2.Canonical.Builder
-import FastMLFE2.Canonical.Grid
-import FastMLFE2.Canonical.GridContext
-import FastMLFE2.Canonical.InteriorKernel
-import FastMLFE2.Canonical.ClampPlacement
-import FastMLFE2.Canonical.ClampedMultilevelRun
-import FastMLFE2.Canonical.RelaxedMultilevelRun
-import FastMLFE2.Canonical.LocalCommitments
-import FastMLFE2.Canonical.MultilevelSchedule
-import FastMLFE2.Canonical.MultilevelRun
-import FastMLFE2.Canonical.MultilevelPyramid
-import FastMLFE2.Evaluation.ForegroundMetrics
-import FastMLFE2.Evaluation.AdversarialFamilies
-import FastMLFE2.Evaluation.ContinuousGrad
-import FastMLFE2.Evaluation.StepEdgeFamilies
-import FastMLFE2.Evaluation.DiscreteGrad
-import FastMLFE2.Evaluation.DiscreteGradFamilies
-import FastMLFE2.Approximation.BlurFusion
-import FastMLFE2.FixedPrecision.Format
-import FastMLFE2.FixedPrecision.Coefficients
-import FastMLFE2.FixedPrecision.LocalSolver
-import FastMLFE2.FixedPrecision.Jacobi
-import FastMLFE2.FixedPrecision.Cost
-import FastMLFE2.FixedPrecision.Multilevel
-import FastMLFE2.Assumptions.Bundles
-import FastMLFE2.Assumptions.Grid
-import FastMLFE2.Theorems.Solvability.Invertibility
-import FastMLFE2.Theorems.Solvability.ClosedForm
-import FastMLFE2.Theorems.Solvability.AnchoredInvertibility
-import FastMLFE2.Theorems.Solvability.AnchoredClosedForm
-import FastMLFE2.Theorems.Clamping.ClosedFormBox
-import FastMLFE2.Theorems.Clamping.ClosedFormBoxInput
-import FastMLFE2.Theorems.Solvability.NormalizedWeights
-import FastMLFE2.Theorems.Solvability.CostToNormalEquation
-import FastMLFE2.Theorems.Solvability.Conditioning
-import FastMLFE2.Theorems.Solvability.GlobalMinimality
-import FastMLFE2.Theorems.Solvability.AnchoredGlobalMinimality
-import FastMLFE2.Theorems.Iteration.BinaryAlpha
-import FastMLFE2.Theorems.Iteration.BinaryAlphaCost
-import FastMLFE2.Theorems.Iteration.JacobiTermination
-import FastMLFE2.Theorems.Grid.ChannelReuse
-import FastMLFE2.Theorems.Clamping.ClampLocal
-import FastMLFE2.Theorems.Approximation.CompositingError
-import FastMLFE2.Theorems.Solvability.MeanResidualBounds
-import FastMLFE2.Theorems.Approximation.ResidualCompositeBounds
-import FastMLFE2.Theorems.Iteration.JacobiContraction
-import FastMLFE2.Theorems.Iteration.ContractionBounds
-import FastMLFE2.Theorems.Iteration.RelaxedPairedJacobi
-import FastMLFE2.Theorems.FixedPrecision.QuantizationBounds
-import FastMLFE2.Theorems.Approximation.BlurFusionGap
-import FastMLFE2.Theorems.Approximation.BlurFusionFixedPoint
-import FastMLFE2.Theorems.Grid.PropagationRadius
-import FastMLFE2.Theorems.Evaluation.SpatialDecay
-import FastMLFE2.Theorems.Approximation.NearBinary
-import FastMLFE2.Theorems.Grid.IterationInvariance
-import FastMLFE2.Theorems.Approximation.ClosedFormMeanResidual
-import FastMLFE2.Theorems.Approximation.NearBinaryCounterexample
-import FastMLFE2.Theorems.Clamping.ClampPlacement
-import FastMLFE2.Theorems.Clamping.ClampPlacementCounterexample
-import FastMLFE2.Theorems.Clamping.InsideClampedFixedPointCounterexample
-import FastMLFE2.Theorems.Clamping.AnchoredFixedPointCounterexample
-import FastMLFE2.Theorems.Approximation.BleedThrough
-import FastMLFE2.Theorems.Iteration.Jacobi
-import FastMLFE2.Theorems.Grid.Locality
-import FastMLFE2.Theorems.Grid.Grid
-import FastMLFE2.Theorems.Grid.GridNonempty
-import FastMLFE2.Theorems.Grid.GridAssumptions
-import FastMLFE2.Theorems.Grid.InteriorKernel
-import FastMLFE2.Theorems.Grid.GridLocal
-import FastMLFE2.Theorems.Grid.CanonicalBuilder
-import FastMLFE2.Theorems.Grid.MultilevelConvergence
-import FastMLFE2.Theorems.Grid.CanonicalMultilevelConvergence
-import FastMLFE2.Theorems.Grid.MultilevelStability
-import FastMLFE2.Theorems.Grid.CanonicalStepStability
-import FastMLFE2.Theorems.Grid.CanonicalTransferGap
-import FastMLFE2.Theorems.Grid.CanonicalMultilevelStability
-import FastMLFE2.Theorems.Grid.MultilevelProxySimulation
-import FastMLFE2.Theorems.Grid.CanonicalMultilevelProxyStability
-import FastMLFE2.Theorems.Grid.ClampedMultilevelCounterexample
-import FastMLFE2.Theorems.FixedPrecision.FixedPrecisionLocal
-import FastMLFE2.Theorems.FixedPrecision.FixedPrecisionJacobi
-import FastMLFE2.Theorems.FixedPrecision.FixedPrecisionCost
-import FastMLFE2.Theorems.FixedPrecision.FixedPrecisionMultilevel
-import FastMLFE2.Theorems.FixedPrecision.FixedPrecisionWraparound
-import FastMLFE2.Theorems.Evaluation.ForegroundMetrics
-import FastMLFE2.Theorems.Evaluation.ContinuousGrad
-import FastMLFE2.Theorems.Evaluation.DiscreteGrad
-
-namespace FastMLFE2
+import FastMLFE2.LocalEquation
+import FastMLFE2.MeanResidual
+import FastMLFE2.Clamping
+import FastMLFE2.Iteration
+import FastMLFE2.Grid
+import FastMLFE2.Multilevel
+import FastMLFE2.IEEE754.Model
+import FastMLFE2.IEEE754.Pathologies
+import FastMLFE2.IEEE754.SafeSolver
 
 /-!
-Main umbrella import for the refounded FastMLFE2 project.
--/
+# FastMLFE2 — Compact Certified Theory of Fast Multi-Level Foreground Estimation
 
-end FastMLFE2
+Umbrella import for the streamlined 9-module Lean 4 formalization covering both exact real
+mathematics and IEEE 754 floating-point safety & accuracy:
+- `LocalEquation`, `MeanResidual`, `Clamping`, `Iteration`, `Grid`, `Multilevel`
+- `IEEE754.Model`, `IEEE754.Pathologies`, `IEEE754.SafeSolver`
+-/
