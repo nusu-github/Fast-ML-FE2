@@ -1,186 +1,128 @@
 # Paper Summary
 
-A condensed overview of the mathematics in Germer et al.,
+A condensed mathematical overview of Germer et al.,
 "Fast Multi-Level Foreground Estimation" (ICPR 2020,
 [arXiv:2006.14970](https://arxiv.org/abs/2006.14970),
-[DOI:10.1109/ICPR48806.2021.9412408](https://doi.org/10.1109/ICPR48806.2021.9412408)).
-For full details — related work, qualitative figures, dataset preparation, and runtime
-benchmarks — see the [original paper](https://arxiv.org/abs/2006.14970).
+[DOI:10.1109/ICPR48806.2021.9412408](https://doi.org/10.1109/ICPR48806.2021.9412408)),
+mapped directly to the 10-module **Fast-ML-FE2** Lean 4 formalization (exact real theory +
+IEEE 754 floating-point verification).
 
 ---
 
 ## 1. Problem Statement
 
-Given a color image $I$ and an alpha matte $\alpha$, recover the foreground $F$ and
-background $B$ satisfying the **compositing equation**:
+Given an observed color image $I$ and an alpha matte $\alpha \in [0, 1]$, recover foreground $F$
+and background $B$ satisfying the **compositing equation**:
 
 $$I = \alpha F + (1 - \alpha) B$$
 
-A naive composite $I^{\text{new}} = \alpha I + (1-\alpha) B^{\text{new}}$ works only when
-$\alpha$ is near-binary; otherwise the old background bleeds through translucent regions.
+A naive composite $I^{\text{new}} = \alpha I + (1 - \alpha) B^{\text{new}}$ bleeds the original
+background through semi-transparent pixels ($0 < \alpha < 1$).
 
-> **Lean:** `Compositing.OneChannel` defines `compose α F B = α·F + (1-α)·B` with simp
-> lemmas for $\alpha = 0$, $\alpha = 1$, and algebraic difference identities.
+> **Lean:** [`FastMLFE2/LocalEquation.lean`](../FastMLFE2/LocalEquation.lean) defines
+> `compose α F B = α * F + (1 - α) * B` and algebraic difference identities (`compose_sub`),
+> with `abs_compose_sub_le` in [`FastMLFE2/MeanResidual.lean`](../FastMLFE2/MeanResidual.lean).
 
-## 2. Global Cost Function (Levin et al.)
+## 2. Per-Pixel Local Cost Function
 
-The starting point is the global cost from closed-form color estimation (Levin et al. 2007):
+Instead of solving Levin et al.'s $2n \times 2n$ global sparse system, Germer et al. minimize a
+**per-pixel local quadratic cost** over four-connected neighbors $j \in N_i$:
 
-$$\mathcal{L}_{\text{global}}(F, B) = \sum_{i} \sum_c \left[\alpha_i F_i^c + (1-\alpha_i) B_i^c - I_i^c\right]^2 + |\alpha_{i_x}|\left[(F_{i_x}^c)^2 + (B_{i_x}^c)^2\right] + |\alpha_{i_y}|\left[(F_{i_y}^c)^2 + (B_{i_y}^c)^2\right]$$
+$$\mathcal{L}_{\text{local}}(F_i^c, B_i^c) = (\alpha_i F_i^c + (1 - \alpha_i) B_i^c - I_i^c)^2 + \sum_{j \in N_i} w_j \left[(F_i^c - F_j^c)^2 + (B_i^c - B_j^c)^2\right] + \lambda_a \left[(F_i^c - F_i^0)^2 + (B_i^c - B_i^0)^2\right]$$
 
-Solving this requires a $2n \times 2n$ sparse linear system — too slow for interactive use
-(~30s per channel at 0.4 MP).
+where $w_j = \varepsilon_r + \omega |\alpha_i - \alpha_j| > 0$ ($\varepsilon_r > 0$, $\omega \ge 0$),
+and $\lambda_a \ge 0$ is an optional anchor weight ($\lambda_a = 0$ recovers the paper's unanchored
+objective).
 
-## 3. Local Cost Function
+> **Lean:** [`FastMLFE2/LocalEquation.lean`](../FastMLFE2/LocalEquation.lean) defines
+> `LocalContext`, `localCost`, `normalMatrix`, `rhs`, `SolvesNormalEquation`, and
+> `IsCostStationary` (via genuine `HasDerivAt`), and proves:
+> - `isCostStationary_iff_solvesNormalEquation`
+> - `closedFormSolution_solvesNormalEquation` and `solvesNormalEquation_unique`
+> - `closedFormSolution_strict_global_minimizer`
+> - [`FastMLFE2/Grid.lean`](../FastMLFE2/Grid.lean) proves R/G/B channel independence and
+>   iteration invariance via `SameWeightData`
 
-The paper's core contribution replaces the global system with a **per-pixel local cost**.
-For pixel $i$ and color channel $c$, with neighbors $j \in N_i$:
+## 3. Normal Matrix, Rank-1 Conditioning, and Sherman-Morrison Form
 
-$$\mathcal{L}_{\text{local}}(F_i^c, B_i^c) = \underbrace{(\alpha_i F_i^c + (1-\alpha_i) B_i^c - I_i^c)^2}_{\text{compositing fidelity}} + \sum_{j \in N_i} \underbrace{(\epsilon_r + \omega|\alpha_i - \alpha_j|)}_{\text{neighbor weight } w_j} \left[(F_i^c - F_j^c)^2 + (B_i^c - B_j^c)^2\right]$$
+With total effective weight $s = \sum_{j \in N_i} w_j + \lambda_a > 0$ and
+$u = [\alpha_i,\; 1 - \alpha_i]^T$, the $2 \times 2$ normal matrix is a rank-1 update of $s I_2$:
 
-- $\epsilon_r > 0$: regularization ensuring the problem is well-defined even when $\alpha$
-  is constant (default $5 \times 10^{-3}$).
-- $\omega \geq 0$: controls the influence of the alpha gradient (default $0.1$).
-- $N_i$: four-connected neighbors (up, down, left, right).
+$$M = s I_2 + u u^T = \begin{bmatrix} \alpha_i^2 + s & \alpha_i (1 - \alpha_i) \\ \alpha_i (1 - \alpha_i) & (1 - \alpha_i)^2 + s \end{bmatrix}$$
 
-> **Lean:** `Core.LocalEquation` defines `LocalContext` (carrying $\alpha_i$, $I_i^c$,
-> neighbor data, $\epsilon_r$, $\omega$), the `localCost` function, the `normalMatrix` (2×2),
-> and the `rhs` vector.
+Its exact eigenvalues are $s$ and $s + q(\alpha_i)$ where
+$q(\alpha) = \alpha^2 + (1 - \alpha)^2 \in [1/2, 1]$, giving determinant
+$\det(M) = s (s + q(\alpha_i)) > 0$ and Euclidean condition number:
 
-## 4. Matrix Form and Normal Equation
+$$\kappa_2(M) = 1 + \frac{q(\alpha_i)}{s} \xrightarrow{s \to 0^+} \infty$$
 
-Introducing the unknowns $g_i^c = [F_i^c,\, B_i^c]^T$ and:
+### Mean-Residual (Sherman-Morrison) Reformulation
 
-| Symbol  | Definition                                           | Size                |
-| ------- | ---------------------------------------------------- | ------------------- |
-| $U_i$   | $[\alpha_i,\; 1-\alpha_i]^T$                         | $2 \times 1$        |
-| $h_i^c$ | stacked neighbor F and B values                      | $2                  |N_i| \times 1$
-| $R$     | broadcast matrix (repeats $g_i^c$ for each neighbor) | $2                  |N_i| \times 2$
-| $V_i$   | block-diagonal weight matrix $\text{diag}(S_i, S_i)$ | $2                  |N_i| \times 2|N_i|$
-| $S_i$   | $\text{diag}(\epsilon_r + \omega                     | \alpha_i - \alpha_j |)_{j \in N_i}$ | $|N_i| \times |N_i|$
+Let $\bar{F}, \bar{B}$ be the $w$-weighted neighbor (and anchor) means, and define the
+**factored compositing residual**:
 
-The cost becomes:
+$$r = \alpha_i (I_i - \bar{F}) + (1 - \alpha_i)(I_i - \bar{B}) = I_i - \bigl(\alpha_i \bar{F} + (1 - \alpha_i)\bar{B}\bigr)$$
 
-$$\mathcal{L}_{\text{local}}(g_i^c) = (U_i^T g_i^c - I_i^c)^2 + (R g_i^c - h_i^c)^T V_i (R g_i^c - h_i^c)$$
+Applying the Sherman-Morrison identity to $(s I_2 + u u^T)^{-1}$ eliminates the $s$-division
+entirely:
 
-Setting $\frac{1}{2}\frac{\partial \mathcal{L}}{\partial g_i^c} = 0$ yields the **normal equation**:
+$$F^* = \bar{F} + \frac{\alpha_i}{s + q(\alpha_i)} r, \qquad B^* = \bar{B} + \frac{1 - \alpha_i}{s + q(\alpha_i)} r$$
 
-$$g_i^c = \underbrace{(U_i U_i^T + R^T V_i R)^{-1}}_{\text{2×2 matrix, independent of } c} (I_i^c U_i + R^T V_i h_i^c)$$
-
-### Key observation: channel independence
-
-The matrix $A_i = U_i U_i^T + R^T V_i R$ depends only on $\alpha$ and the weights, **not**
-on the color channel $c$. It needs to be computed and inverted only once per pixel, then
-reused for R, G, B.
-
-> **Lean:**
->
-> - `Core.LocalSemantics` defines `SolvesNormalEquation`, `IsLocalSolution`,
->   `IsCostStationary`.
-> - `Theorems.CostToNormalEquation` proves the bridge: $\text{IsCostStationary}
->   \iff \text{SolvesNormalEquation}$ via genuine `HasDerivAt` derivatives.
-> - `Theorems.ChannelReuse` proves channel-independence via `SameWeightData`.
-
-## 5. Explicit 2×2 Inverse
-
-Since $A_i$ is $2 \times 2$, the inverse is computed analytically. Writing
-$s = \sum_j w_j$ (total neighbor weight):
-
-$$A_i = \begin{bmatrix} \alpha_i^2 + s & \alpha_i(1-\alpha_i) \\ \alpha_i(1-\alpha_i) & (1-\alpha_i)^2 + s \end{bmatrix}$$
-
-$$\det(A_i) = s^2 + s\bigl[\alpha_i^2 + (1-\alpha_i)^2\bigr] > 0 \quad \text{(when } s > 0 \text{)}$$
-
-The closed-form solution is then $g_i^c = A_i^{-1} b_i^c$ via the standard $2 \times 2$
-inverse formula.
+Because $s + q(\alpha_i) \ge 1/2$ for all $\alpha_i \in [0, 1]$ and $s > 0$, this form is
+**uniformly well-conditioned as $s \to 0^+$** — exposing the $\kappa_2(M) \to \infty$ blowup as
+an artifact of explicitly inverting $M$ by Cramer's rule.
 
 > **Lean:**
->
-> - `Theorems.Invertibility` proves $\det(A_i) > 0$ and `IsUnit` under
->   `CoreMathAssumptions` ($\epsilon_r > 0$, neighbors nonempty).
-> - `Theorems.ClosedForm` gives the explicit inverse formula and proves uniqueness.
-> - `Theorems.Conditioning` decomposes $A_i = s \cdot I + u \cdot u^T$ (rank-1 update),
->   derives exact eigenvalues $s$ and $s + q(\alpha)$ where $q(\alpha) = \alpha^2 + (1-\alpha)^2$,
->   and bounds the condition number $\kappa = 1 + q(\alpha)/s$.
+> - [`FastMLFE2/LocalEquation.lean`](../FastMLFE2/LocalEquation.lean): `det_normalMatrix_eq`,
+>   `det_normalMatrix_pos`.
+> - [`FastMLFE2/MeanResidual.lean`](../FastMLFE2/MeanResidual.lean):
+>   `conditionNumber_eq`, `closedFormSolution_eq_meanResidualSolution`,
+>   `meanResidual_eq_factored` (constant-field preservation $r = 0$),
+>   `abs_closedForm_sub_mean_le`, `compositingResidual_closedForm`,
+>   `nearBinary_low_proxy_error`, and `nearBinary_high_proxy_error`.
 
-## 6. Multi-Level Algorithm
+## 4. Clamping, Iteration, Grid Geometry, and Multilevel Pyramid
 
-A single pass of the local solver propagates information only to immediate neighbors. The
-paper addresses this with a **coarse-to-fine pyramid**:
+1. **Clamping & Box Bounds** ([`FastMLFE2/Clamping.lean`](../FastMLFE2/Clamping.lean)):
+   Clamping $F, B$ to $[0, 1]$ inside each iteration is non-expansive (`clamp01_nonexpansive`) and
+   differs strictly from end-only clamping (`clampPlacement_inside_ne_end`); unanchored
+   clamped fixed points are non-unique at $\alpha = 0$ (`unanchored_alpha_zero_fixedPoint_continuum`),
+   whereas $\lambda_a > 0$ pins them uniquely (`anchored_alpha_zero_fixedPoint_iff`).
+2. **Contraction & Binary $\alpha$** ([`FastMLFE2/MeanResidual.lean`](../FastMLFE2/MeanResidual.lean), [`FastMLFE2/Iteration.lean`](../FastMLFE2/Iteration.lean)):
+   Binary $\alpha \in \{0, 1\}$ degenerates $M$ to diagonal (`normalMatrix_alpha_zero`,
+   `normalMatrix_alpha_one`); local Jacobi contracts strictly with spectral radius
+   $\rho < 1$ (`jacobiSpectralRadius_lt_one`, `jacobiStep_two_contraction`).
+3. **2D Grid & Red-Black Gauss-Seidel** ([`FastMLFE2/Grid.lean`](../FastMLFE2/Grid.lean)):
+   Models `Fin h × Fin w` clamped 4-neighbor stencils, proves checkerboard data-race freedom
+   (`clampedNeighbor_opposite_color`), exact fixed-point equivalence between Red-Black
+   Gauss-Seidel and simultaneous clamped Jacobi (`redBlackStep_fixedPoint_iff_clampedGridStep`),
+   and the $k$-hop propagation radius theorem (`gridStep_iterate_eq_on`).
+4. **Multilevel Schedule & Stability** ([`FastMLFE2/Multilevel.lean`](../FastMLFE2/Multilevel.lean)):
+   Formalizes the coarse-to-fine pyramid schedule $w_l = \text{round}(\hat{w}^{l/n_l})$,
+   nearest-neighbor transfer non-expansiveness (`gridSupDist_resize_le`), and **uniform-in-$\varepsilon_r$
+   $5/4$-Lipschitz single-step stability** (`gridSupDist_clampedGridStep_le`).
 
-1. Initialize $F$ and $B$ at $1 \times 1$.
-2. Compute the number of levels: $n_l = \lceil \log_2(\max(\hat{w}, \hat{h})) \rceil$.
-3. For each level $l = 1, \ldots, n_l$:
-   - Compute working size: $w = \text{round}(\hat{w}^{l/n_l})$,
-     $h = \text{round}(\hat{h}^{l/n_l})$.
-   - Resize $I$, $\alpha$, $F$, $B$ to $(w, h)$ via nearest-neighbor interpolation.
-   - Iterate: for each pixel $i$, build $A_i$ by accumulating neighbor weights, solve
-     $g_i^c = A_i^{-1} b_i^c$, and clamp to $[0, 1]$.
-   - Apply the update simultaneously to all pixels (Jacobi-style).
-4. Return $F$, $B$ at full resolution.
+## 5. IEEE 754 Floating-Point Verification
 
-**Default parameters:** $\epsilon_r = 5 \times 10^{-3}$, $\omega = 0.1$,
-$N_i$ = 4-connected with boundary clamping, more iterations at low resolution (10 below
-$32 \times 32$, 2 at higher resolutions).
+Naive IEEE 754 implementations of Germer et al.'s $2 \times 2$ Cramer formula fail catastrophically
+across valid finite parameter ranges. The second pillar of **Fast-ML-FE2** formally proves both the
+failure modes and the certified remedy:
 
-> **Lean:**
->
-> - `Canonical.MultilevelSchedule` formalizes `levelSizes` using the $\hat{w}^{l/n_l}$
->   interpolation.
-> - `Canonical.Grid` models `Fin h × Fin w` geometry with boundary-aware four-connected
->   neighborhoods.
-> - `Level.Jacobi` defines `jacobiStep` (simultaneous update) and
->   `Level.Locality` captures the neighborhood dependence.
-> - `Theorems.Jacobi` proves each updated pixel solves its local normal equation.
-> - `Theorems.PropagationRadius` bounds $k$-pass propagation radius.
-> - `Theorems.ClampPlacement` and `Theorems.ClampPlacementCounterexample` analyze
->   where the $[0,1]$ clamp is applied (inside vs. end of iteration).
-
-## 7. Special Cases Formalized
-
-The Lean formalization proves several structural results that correspond to simplifications
-noted (or implied) in the paper:
-
-| Paper Observation                                          | Lean Theorem                 |
-| ---------------------------------------------------------- | ---------------------------- |
-| Binary $\alpha$ ($0$ or $1$) degenerates $A_i$ to diagonal | `Theorems.BinaryAlpha`       |
-| Regularization ensures invertibility                       | `Theorems.Invertibility`     |
-| Shared matrix across R/G/B channels                        | `Theorems.ChannelReuse`      |
-| Compositing error bounded by component errors              | `Theorems.CompositingError`  |
-| Jacobi iteration contracts geometrically                   | `Theorems.JacobiContraction` |
-| Clamp-free solution in $[0,1]$ when numerator bounds hold  | `Theorems.ClosedFormBox`     |
-
-## 8. Evaluation Metrics
-
-The paper reports three error measures over the translucent region
-($\{i : 0 < \alpha_i^{\text{gt}} < 1\}$):
-
-$$d_{\text{SAD}}(F^{\text{est}}, F^{\text{gt}}) = \sum_i \alpha_i^{\text{gt}} |F_i^{\text{est}} - F_i^{\text{gt}}|_1$$
-
-$$d_{\text{MSE}}(F^{\text{est}}, F^{\text{gt}}) = \sum_i \alpha_i^{\text{gt}} |F_i^{\text{est}} - F_i^{\text{gt}}|_2^2$$
-
-$$d_{\text{GRAD}}(F^{\text{est}}, F^{\text{gt}}) = \sum_i \alpha_i^{\text{gt}} |\nabla F_i^{\text{est}} - \nabla F_i^{\text{gt}}|_2^2$$
-
-where $\nabla F$ is computed via first-order Gaussian derivative filters with $\sigma = 1.4$.
-
-> **Lean:**
->
-> - `Evaluation.ForegroundMetrics` defines `SAD`, `MSE`, and an abstract `GRAD` interface.
-> - `Evaluation.DiscreteGrad` models the exact Python discrete kernel at $\sigma = 1.4$.
-> - `Theorems.ForegroundMetrics` proves bounds and adversarial-family equalities.
-> - `Theorems.DiscreteGrad` provides kernel positivity, normalization, and step-family
->   certificates.
-
-## 9. Reported Results (Summary)
-
-On the Rhemann et al. dataset (27 images), using ground-truth $\alpha$:
-
-| Method                 | SAD ($\times 10^{-3}$) | MSE ($\times 10^3$) | GRAD ($\times 10^{-3}$) |
-| ---------------------- | ---------------------: | ------------------: | ----------------------: |
-| **Multi-Level (Ours)** |               **20.9** |                1.44 |                    8.89 |
-| Closed-Form (Levin)    |                   21.1 |            **1.34** |                **8.13** |
-| IndexNet (Lu)          |                   28.8 |                2.33 |                    11.1 |
-| KNN (Chen)             |                   32.0 |                3.25 |                    16.1 |
-
-Multi-Level runs >10x faster than the next-best method and uses <1/6 the memory.
-With estimated (non-GT) alpha mattes, Multi-Level generally outperforms other methods
-on SAD and GRAD.
+- **Format & Rounding Model** ([`FastMLFE2/IEEE754/Model.lean`](../FastMLFE2/IEEE754/Model.lean)):
+  Parametric IEEE 754 binary formats (`fp16`, `bf16`, `fp32`, `fp64`), exact rounding axioms
+  including idempotence and subnormal safety, and convex-hull-preserving `flFma_lerp_convex_hull`.
+- **Six Machine-Checked Pathologies** ([`FastMLFE2/IEEE754/Pathologies.lean`](../FastMLFE2/IEEE754/Pathologies.lean)):
+  1. Quadratic overflow $s^2 > \Omega$ in Cramer's determinant (`cramer_diag_mul_overflow`)
+  2. Determinant absorption $\mathrm{fl}(s + \alpha^2) = \alpha^2 \implies \det = 0$ (`cramer_absorption_zero_det`)
+  3. Cramer $O(1 / \varepsilon_r)$ cancellation blowup as $s \to 0^+$ (`cramerDetCancelCond_eq`)
+  4. Subnormal weight reciprocal overflow $1 / W > \Omega$ (`unscaled_inv_weight_overflow`)
+  5. Unscaled weight-sum overflow (`unscaled_weight_sum_overflow`)
+  6. Constant-field drift from unfactored $I - (\alpha \bar{F} + (1-\alpha)\bar{B})$ when
+     $\alpha + \mathrm{fl}(1 - \alpha) \ne 1$ (`unfactored_residual_const_drift`)
+- **Certified Safe Solver** ([`FastMLFE2/IEEE754/SafeSolver.lean`](../FastMLFE2/IEEE754/SafeSolver.lean)):
+  Max-scaled signed-ratio 3-lerp tree (`flLerpTree4`) + factored residual (`flFactoredResidual`) +
+  dual-regime Sherman-Morrison gains (`flGains`). Proves zero overflow/NaN, exact constant-field
+  preservation (`flSafeStep_const`), strict convex-hull containment (`flLerpTree4_convex_hull`),
+  **uniform-in-$\varepsilon_r$ $O(u)$ single-step forward error** (`flSafeStep_end_to_end_error`),
+  and multi-iteration / pyramid error transfer (`grid_multi_iter_ieee754_error`,
+  `pyramid_transfer_and_solve_ieee754_error`).
